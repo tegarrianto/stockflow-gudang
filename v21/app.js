@@ -61,7 +61,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.6</small></div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.6.1</small></div>
  ${menu(dark?'sun':'moon',dark?'Gunakan tema terang':'Gunakan tema gelap','data-theme-switch')}
  ${menu('graph','Laporan stok dan tim','data-report="balance"')}
  ${menu('down','Ekspor stok CSV','data-export')}
@@ -1025,11 +1025,11 @@ function order26(focus){
  sheet('Pengajuan restock',`<div class="row order26"><div><small>${N(draft.size)} SKU · draf</small><h2 id="sum26"></h2></div><button class="primary small" id="send26">${ico('share')} WhatsApp</button></div>
  <small class="note26" id="local26"></small>
  <div class="pair controls26"><button class="soft" id="suggest26" ${pending.length?'':'disabled'}>${ico('batch')} Tambah saran (${pending.length})</button><button class="soft" id="add26">${ico('plus')} Pilih SKU</button></div>
- <small>Tambah saran untuk ${r.horizon} hari. Jumlah yang sudah kamu isi tetap dipakai.</small>
- <div id="lines26">${[...draft].map(([id,n])=>{
+ <small>Saran untuk ${r.horizon} hari. Jumlah bisa kamu ubah sebelum dikirim.</small>
+ <div id="lines26">${[...draft].map(([id,n],i)=>{
   const a=map.get(id);
-  return `<div class="row line"><div class="grow">${a?`<b>${esc(a.name)}</b><small>${join(a.label,a.sku)}</small><small>Stok ${N(a.stock)} · Min. ${N(a.minimum)}</small>`:'<b class="red">SKU tidak aktif</b><small>Hapus sebelum dibagikan.</small>'}</div>
-  ${a?`<input aria-label="Ajukan ${esc(a.sku)}" type="number" min="1" max="999999999" inputmode="numeric" data-units="${esc(id)}" value="${n}">`:''}
+  return `<div class="row line"><div class="grow">${a?`<b>${i+1}. ${esc(a.name)}</b><small>${esc(a.label)}</small><small>${esc(a.sku)}</small><small>Stok ${N(a.stock)} · Min. ${N(a.minimum)}</small>`:'<b class="red">SKU tidak aktif</b><small>Hapus sebelum dibagikan.</small>'}</div>
+  ${a?`<label class="ask261">Minta (unit)<input aria-label="Ajukan ${esc(a.sku)}" type="number" min="1" max="999999999" inputmode="numeric" data-units="${esc(id)}" value="${n}"></label>`:''}
   <button class="icon" aria-label="Hapus dari daftar" data-drop="${esc(id)}">${ico('close')}</button></div>`
  }).join('')||empty('Pilih SKU atau tambahkan saran restock.','count')}</div>
  ${draft.size?'<div class="row"><button id="clear26" class="text red">Kosongkan draf</button><button class="text" id="csv26">Unduh CSV</button></div>':''}`);
@@ -1065,10 +1065,95 @@ function order26(focus){
   $('#confirm26').onclick=()=>{draft.clear();save26();order26()}
  };
  if($('#csv26'))$('#csv26').onclick=()=>csv('Pengajuan-'+r.data.today,[['Pengaju','Stok per WIB','SKU','Produk','Varian','Stok','Jumlah diajukan'],...values().map(a=>[role.display_name,dt(r.data.as_of),a.sku,a.name,a.label,a.stock,a.n])]);
- $('#send26').onclick=()=>share26('Pengajuan restock',[role.display_name+' · stok per '+dt(r.data.as_of),draft.size+' SKU · '+N(total())+' unit',...values().map(a=>`• ${N(a.n)} unit — ${name26(a)} (${a.sku}), sisa ${N(a.stock)}`)],true);
+ $('#send26').onclick=()=>restockPreview261(values(),{order:true,sender:role.display_name,time:r.data.as_of});
  update();
  if(focus)for(const el of document.querySelectorAll('[data-units]'))if(el.dataset.units===focus)el.scrollIntoView({block:'center'})
 }
+// Build the WhatsApp text and the on-screen preview from the same fields.
+// One SKU is indivisible, even for messages spanning multiple links.
+const field261=x=>String(x??'').replace(/\s+/g,' ').trim();
+const waLink261='https://wa.me/?text=';
+function restockText261(rows,meta){
+ const order=!!meta.order,title=order?'Pengajuan restock':'Saran restock';
+ const info=[order?'Diajukan oleh '+field261(meta.sender):'Cakupan '+meta.horizon+' hari',
+  'Stok per '+dt(meta.time)];
+ if(!order&&field261(meta.query))info.push('Pencarian “'+field261(meta.query)+'”');
+ const sum=a=>N(a.length)+' SKU · '+N(a.reduce((s,v)=>s+v.n,0))+' unit';
+ const total='Total '+sum(rows);
+ const items=rows.map((a,i)=>{
+  const name=(i+1)+'. '+field261(a.name);
+  const variant=field261(a.label),sku='SKU '+field261(a.sku);
+  const stock='Stok '+N(a.stock)+' unit';
+  const qty=(order?'Diminta ': 'Disarankan ')+N(a.n)+' unit';
+  const block=['*'+name+'*',variant,sku,stock,'*'+qty+'*'].filter(Boolean).join('\n');
+  return {name,variant,sku,stock,qty,block,n:a.n}
+ });
+ function format(list,part=''){
+  const lines=['*'+title+'*',...info,'*'+total+'*'];
+  if(part)lines.push(part);
+  if(!list.length)lines.push('Tidak ada SKU yang cocok.');
+  return lines.join('\n')+(list.length?'\n\n'+list.map(v=>v.block).join('\n\n'):'')
+ }
+ const full=format(items),fits=t=>waLink261.length+encodeURIComponent(t).length<=1800;
+ const parts=[];
+ if(fits(full))parts.push(items);
+ else{
+  let page=[];
+  // Reserve enough room for both page numbers before the final count is known.
+  const marker='Bagian '+items.length+'/'+items.length;
+  for(const item of items){
+   const next=page.concat(item);
+   if(page.length&&!fits(format(next,marker))){parts.push(page);page=[]}
+   page.push(item)
+  }
+  if(page.length||!parts.length)parts.push(page)
+ }
+ const pages=parts.map((list,i)=>{
+  const part=parts.length>1?'Bagian '+(i+1)+'/'+parts.length:'';
+  const text=format(list,part);
+  return {list,part,text,link:fits(text)?waLink261+encodeURIComponent(text):''}
+ });
+ return {title,info,total,full,pages}
+}
+function restockPreview261(rows,meta){
+ const {title,info,total,full,pages}=restockText261(rows,meta);
+ const multi=pages.length>1;
+ let index=0;
+ sheet('Pratinjau WhatsApp',`<div class="row previewTop261">
+ <button class="text" ${meta.order?'data-order':'data-close'}>‹ ${meta.order?'Edit pengajuan':'Kembali ke laporan'}</button>
+ <small>${N(rows.length)} SKU</small></div>
+ <div id="bubble261" tabindex="0" role="region" aria-label="Pratinjau pesan"></div>
+ ${multi?'<div class="row pager261"><button class="text" id="prev26">‹ Sebelumnya</button><small id="page26" aria-live="polite"></small><button class="text" id="next26">Lanjut ›</button></div>':''}
+ <small id="help261"></small>
+ <div class="actions261"><button class="soft" id="copy26">Salin semua</button><button class="primary" id="wa26">${ico('share')} WhatsApp</button></div>
+ <div id="status261" role="status"></div>`);
+ const preview=$('#bubble261'),send=$('#wa26'),status=$('#status261');
+ function draw(){
+  const p=pages[index];
+  preview.innerHTML=`<div class="summary261"><b>${esc(title)}</b>${info.map(x=>`<div>${esc(x)}</div>`).join('')}
+   <strong>${esc(total)}</strong>${p.part?`<div>${esc(p.part)}</div>`:''}</div>`+
+   (p.list.map(a=>`<div class="item261"><b>${esc(a.name)}</b>${a.variant?`<div>${esc(a.variant)}</div>`:''}<div>${esc(a.sku)}</div><div>${esc(a.stock)}</div><strong>${esc(a.qty)}</strong></div>`).join('')||'<div class="item261">Tidak ada SKU yang cocok.</div>');
+  preview.scrollTop=0;status.textContent='';
+  if(multi){
+   $('#page26').textContent=p.part;$('#prev26').disabled=index===0;$('#next26').disabled=index===pages.length-1
+  }
+  $('#help261').textContent=p.link?(multi?'Kirim tiap bagian secara terpisah atau salin semua sekaligus. Total mencakup seluruh bagian.':'Pilih penerima dan tekan kirim di WhatsApp.'):'Teks terlalu panjang untuk tautan. Salin semua lalu tempel di WhatsApp.';
+  send.disabled=!p.link||!p.list.length;
+  send.onclick=()=>{if(p.link&&p.list.length)window.open(p.link,'_blank','noopener,noreferrer')}
+ }
+ if(multi){$('#prev26').onclick=()=>{index--;draw()};$('#next26').onclick=()=>{index++;draw()}}
+ $('#copy26').disabled=!rows.length;
+ $('#copy26').onclick=async()=>{
+  try{await navigator.clipboard.writeText(full);status.textContent='Seluruh teks disalin.'}
+  catch{
+   if(!status.isConnected)return;
+   status.innerHTML='<p>Tekan lama pada teks dan pilih Salin.</p><textarea id="message26" aria-label="Salin seluruh pesan" readonly></textarea>';
+   $('#message26').value=full;$('#message26').select()
+  }
+ };
+ draw()
+}
+
 function shareReport26(r){
  const d=r.data,when=format25(r.day,r.monthly)+' WIB',asof='Data per '+dt(d.as_of)+(r.query.trim()?' · hasil pencarian “'+Array.from(r.query.trim()).slice(0,90).join('')+'”':'')+(r.view==='speed'&&r.rate!=='all'?' · '+rates26[r.rate]:'');
  if(r.view==='team')return share26('Aktivitas tim',[when,asof,...d.team.map(a=>`• ${a.name} — masuk ${N(a.incoming)}, keluar ${N(a.outgoing)}, hitung ${a.counts}, tinjau ${a.reviews}, pindah ${a.transfers}, atur lokasi ${a.placements}`)]);
@@ -1077,7 +1162,7 @@ function shareReport26(r){
   return share26('Laju barang',[asof,'Keluar 30 hari · fast mulai '+r.fast+' unit · '+rows.length+' SKU',...rows.map(a=>`• ${name26(a)} (${a.sku}) — ${N(a.used)} keluar · ${rates26[rate26(a,r)]}`)])
  }
  const list=(r.view==='supply'?suggested25(r):d.items).filter(a=>matches(name26(a)+' '+a.sku,r.query));
- if(r.view==='supply')return share26('Saran restock',[asof,`Cakupan ${r.horizon} hari · ${list.length} SKU · usulan ${N(list.reduce((s,a)=>s+a.need,0))} unit`,...list.map(a=>`• ${name26(a)} (${a.sku}) — stok ${N(a.stock)}, saran +${N(a.need)}`)]);
+ if(r.view==='supply')return restockPreview261(list.map(a=>({...a,n:a.need})),{time:d.as_of,horizon:r.horizon,query:r.query});
  const t=totals25(list);
  share26('Laporan stok',[when,asof,`${list.length} SKU · masuk ${N(t.incoming)} · keluar ${N(t.outgoing)} · saldo akhir ${N(t.end_qty)}`,...list.map(a=>`• ${name26(a)} (${a.sku}) — masuk ${N(a.incoming)}, keluar ${N(a.outgoing)}, saldo ${N(a.end_qty)}`)])
 }
@@ -1098,11 +1183,11 @@ function chunks26(lines){
  if(part)pages.push(part);
  return pages
 }
-function share26(title,lines,back=false){
+function share26(title,lines){
  const pages=chunks26(lines),header='*StockFlow · '+title+'*';
- const summary=!back&&pages.length>1&&title!=='Aktivitas tim';
+ const summary=pages.length>1&&title!=='Aktivitas tim';
  let page=0;
- sheet('Bagikan laporan',`${back?'<button class="text" data-order>‹ Kembali ke pengajuan</button>':''}<p>Periksa isi pesan. Pilih penerima dan tekan kirim di WhatsApp.${pages.length>1?' Kirim tiap bagian secara terpisah atau salin semuanya.':''}</p>
+ sheet('Bagikan laporan',`<p>Periksa isi pesan. Pilih penerima dan tekan kirim di WhatsApp.${pages.length>1?' Kirim tiap bagian secara terpisah atau salin semuanya.':''}</p>
  ${summary?'<div class="tabs"><button id="brief26" aria-pressed="false">Ringkasan</button><button id="full26" aria-pressed="true">Per SKU</button></div>':''}
  <textarea readonly aria-label="Pratinjau pesan"  id="message26"></textarea>
  ${pages.length>1?'<div class="row"><button class="text" id="prev26">‹ Sebelumnya</button><small id="page26"></small><button class="text" id="next26">Lanjut ›</button></div>':''}

@@ -474,3 +474,30 @@ dialog[open]{animation:rise .2s}
  #paper26.roll .sticker26{width:100%;height:29.5mm;border:0;font-size:8pt;padding:1.5mm 1mm}
  #paper26.roll img{height:17mm}
 }
+
+/* Restock request · the preview and the message follow the same reading order. */
+#lines26 small:empty{display:none}
+#lines26 .ask261{margin:0;color:var(--muted);font-size:12px;font-weight:400;text-align:center;width:88px}
+#lines26 .ask261 input{display:block;width:100%;margin-top:4px;color:var(--brand);background:var(--pale);padding:5px 2px;appearance:textfield;-moz-appearance:textfield}
+#lines26 .ask261 input::-webkit-inner-spin-button{appearance:none}
+.previewTop261{margin:0 0 8px}
+#bubble261{font-size:15px;line-height:1.45;overflow:auto;max-height:43vh;max-height:43dvh;padding:16px 18px;border-radius:18px 18px 3px 18px;background:var(--soft);color:var(--fg);font-variant-numeric:tabular-nums}
+#bubble261 b,#bubble261 strong{display:block}
+#bubble261 .summary261 b{font-size:18px;letter-spacing:-.4px;margin-bottom:3px}
+#bubble261 .summary261 strong{margin-top:5px;color:var(--brand)}
+#bubble261 .item261{margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}
+#bubble261 .item261 strong{color:var(--green);margin-top:1px}
+#bubble261 .item261 div,.summary261 div{color:var(--muted);font-size:14px}
+.pager261{gap:4px;margin:4px 0}
+.pager261 small{font-weight:bold;font-size:13px}
+#help261{margin:12px 0}
+.pager261+#help261{margin-top:0}
+.actions261{display:grid;grid-template-columns:1fr 1.3fr;gap:10px}
+.actions261 button{margin:0;font-size:14px;padding:10px 5px}
+#status261:not(:empty){font-size:14px;text-align:center;color:var(--green);margin-top:12px}
+@media(max-width:360px){
+ #lines26 .ask261{width:77px}
+ #lines26 .ask261 input{font-size:14px}
+ #bubble261{padding:14px}
+ .actions261 button,.pager261 .text{font-size:13px}
+}
