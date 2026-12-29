@@ -74,6 +74,121 @@ function exportCsv(){
 }
 async function call(name,args){const r=await db.rpc(name,args);if(r.error)throw r.error;return r.data}
 async function perform(e,name,map){e.preventDefault();const btn=e.target.querySelector('button[type=submit],button:not([type])');if(btn)btn.disabled=true;try{let args=map(new FormData(e.target));await call(name,args);await load();message('Berhasil disimpan')}catch(e){err(e)}finally{if(btn)btn.disabled=false}}
-async function initSession(){let {data:{session:s}}=await db.auth.getSession();session=s;$('#auth').classList.toggle('hidden',!!session);$('#app').classList.add('hidden');if(!session){$('#identity').textContent='Belum masuk';return}let r=await db.from('profiles').select('display_name,role').eq('user_id',session.user.id).single();if(r.error||!r.data){await db.auth.signOut();session=null;$('#auth').classList.remove('hidden');message('Akun belum didaftarkan sebagai Leader/Staff oleh administrator.');return}profile=r.data;$('#identity').textContent=profile.display_name+' · '+profile.role;$('#app').classList.remove('hidden');await load()}
-async function init(){if(!config?.url||!config?.anonKey||config.url.includes('YOUR-PROJECT')||!window.supabase){$('#setup').classList.remove('hidden');return}db=window.supabase.createClient(config.url,config.anonKey);$('#login').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{let r=await db.auth.signInWithPassword({email:f.get('email'),password:f.get('password')});if(r.error)throw r.error;await initSession()}catch(e){err(e)}};$('#logout').onclick=async()=>{await db.auth.signOut();await initSession()};$('#refresh').onclick=()=>load().catch(err);$('#export').onclick=exportCsv;$('#retryPending').onclick=retryPending;refreshPendingButton();document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();window.scrollTo({top:0,behavior:'smooth'})});await initSession();pollTimer=setInterval(()=>{if(session&&!document.hidden)load().catch(err)},30000);db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT')initSession().catch(err)})}
+// The shared v2 configuration may contain the diagnostic URL. The SDK appends its own paths.
+function projectOrigin(value) {
+  const u = new URL(String(value).trim());
+  if (u.protocol !== 'https:' || !/^[a-z0-9-]+\.supabase\.co$/.test(u.hostname)
+      || u.username || u.password || u.port || u.search || u.hash
+      || !/^\/(?:auth\/v1\/health\/?)?$/.test(u.pathname)) {
+    throw new Error('Periksa URL proyek Supabase di v2/config.js.');
+  }
+  return u.origin;
+}
+async function checkAuthService(origin, key) {
+  // Diagnostic only. Never prevent login if this check times out.
+  const label = $('#connection');
+  if (!label) return;
+  label.textContent = 'Mengecek koneksi…';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  try {
+    const response = await fetch(origin + '/auth/v1/settings', {
+      headers: {apikey:key}, credentials:'omit', redirect:'error', cache:'no-store', signal:controller.signal
+    });
+    if (!response.ok) {
+      label.textContent = [401,403].includes(response.status)
+        ? 'Periksa konfigurasi akses Supabase (' + response.status + ').'
+        : 'Server login merespons dengan kode ' + response.status + '.';
+      return;
+    }
+    const settings = await response.json();
+    if (!settings?.external) throw new Error('Format respons tidak sesuai');
+    label.textContent = settings.external.email === false
+      ? 'Login email dinonaktifkan oleh pengelola proyek.'
+      : 'Layanan login terhubung';
+  } catch {
+    label.textContent = 'Koneksi belum terverifikasi. Coba masuk atau muat ulang.';
+  } finally { clearTimeout(timer); }
+}
+function loginError(error) {
+  const reason = String(error?.message || '');
+  if (/invalid login credentials/i.test(reason)) return 'Email atau kata sandi kurang tepat.';
+  if (/failed to fetch|networkerror|load failed/i.test(reason)) return 'Koneksi ke server gagal. Cek jaringan dan coba lagi.';
+  if (/JSON|unexpected token/i.test(reason)) return 'Respons server login tidak sesuai. Periksa URL proyek Supabase.';
+  if (/email not confirmed/i.test(reason)) return 'Email akun belum dikonfirmasi.';
+  if (/rate limit/i.test(reason)) return 'Terlalu banyak percobaan. Tunggu sebentar sebelum masuk lagi.';
+  return 'Gagal memuat akun. Coba lagi atau hubungi Leader.';
+}
+async function initSession() {
+  const {data,error} = await db.auth.getSession();
+  if (error) throw error;
+  session = data.session;
+  $('#app').classList.add('hidden');
+  $('#auth').classList.remove('hidden');
+  $('#identity').textContent='Belum masuk';
+  if (!session) {
+    profile = null;
+    $('#content').replaceChildren();
+    return;
+  }
+  const r=await db.from('profiles').select('display_name,role').eq('user_id',session.user.id).maybeSingle();
+  if (r.error) throw r.error;
+  if (!r.data) {
+    await db.auth.signOut({scope:'local'});
+    session=null;
+    message('Akun belum terdaftar sebagai Leader atau Staff.');
+    return;
+  }
+  profile=r.data;
+  $('#identity').textContent=profile.display_name+' · '+profile.role;
+  $('#auth').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  try { await load(); } catch { message('Sudah masuk, tapi data stok belum termuat. Tekan Refresh.'); }
+}
+async function init() {
+  let origin;
+  try {
+    origin = projectOrigin(config?.url);
+    const key = config.anonKey.trim();
+    if (!key.startsWith('sb_publishable_') && !key.startsWith('eyJ')) throw new Error('Konfigurasi tidak lengkap');
+    if (!window.supabase) {
+      $('#setup p').textContent='Komponen login gagal dimuat. Periksa internet dan muat ulang halaman.';
+      throw new Error('SDK tidak tersedia');
+    }
+    db=window.supabase.createClient(origin,key);
+  } catch {
+    $('#setup').classList.remove('hidden');
+    return;
+  }
+  const form=$('#login'), button=form.querySelector('button');
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if (button.disabled) return;
+    button.disabled=true;
+    button.textContent='Memeriksa akun…';
+    $('#message').textContent='';
+    const f=new FormData(form);
+    try {
+      const r=await db.auth.signInWithPassword({email:f.get('email').trim(),password:f.get('password')});
+      if (r.error) throw r.error;
+      form.reset();
+      await initSession();
+    } catch (error) { message(loginError(error)); }
+    finally { button.disabled=false; button.textContent='Masuk'; }
+  };
+  button.disabled=false;
+  $('#logout').onclick=async()=>{await db.auth.signOut();await initSession()};
+  $('#refresh').onclick=()=>load().catch(err);
+  $('#export').onclick=exportCsv;
+  $('#retryPending').onclick=retryPending;
+  refreshPendingButton();
+  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
+    tab=b.dataset.tab;render();window.scrollTo({top:0,behavior:'smooth'});
+  });
+  try { await initSession(); }
+  catch (e) { $('#auth').classList.remove('hidden'); message(loginError(e)); }
+  if (!$('#auth').classList.contains('hidden')) void checkAuthService(origin,config.anonKey.trim());
+  pollTimer=setInterval(()=>{if(session&&profile&&!document.hidden)load().catch(err)},30000);
+  db.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>initSession().catch(err),0)});
+}
 init().catch(err);
