@@ -1,0 +1,6 @@
+// Copy to config.js and fill in ONLY the public URL and publishable/anon key.
+// NEVER put the Supabase service_role / secret key in browser code.
+window.STOCKFLOW_CONFIG = {
+  url: 'https://stock-flow.supabase.co',
+  anonKey: 'sb_publishable_OjeZsYEUEOcJ5HKjpbRSIg_HCE1nn5g'
+};
