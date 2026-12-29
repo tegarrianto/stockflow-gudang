@@ -501,3 +501,53 @@ dialog[open]{animation:rise .2s}
  #bubble261{padding:14px}
  .actions261 button,.pager261 .text{font-size:13px}
 }
+
+/* 2.7 · warehouse exceptions and shortcuts */
+.tools26,.risk27{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tools26 button{gap:6px}
+.tools26 button[aria-pressed=true] svg,.shortcuts27 [aria-pressed=true] svg{fill:currentColor}
+.shortcuts27 button[aria-pressed=true]{background:var(--sand);color:var(--amber)}
+.stars27,#critical27{grid-column:1/-1;min-width:0}
+#critical27:empty{display:none}
+.stars27>div:last-child{display:flex;overflow:auto;scroll-snap-type:x proximity;gap:10px;padding:3px 0 10px}
+.stars27>div:last-child button{border-radius:18px;min-width:148px;flex:0 0 43%;max-width:200px;border:1px solid var(--line);background:var(--paper);text-align:left;padding:14px;scroll-snap-align:start;font-size:14px}
+.stars27 b,.stars27 small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.stars27 strong{display:block;margin-top:10px}
+.holdLink27,.urgent27{text-align:left}
+.urgent27{background:var(--blush);color:var(--red)}
+#body .holdLink27{background:var(--soft);padding:11px 14px;border-radius:15px;margin-bottom:10px}
+#body .holdLink27 small{margin-top:2px}
+.totals27,.risk27{display:grid;gap:9px;margin-top:12px}
+.totals27{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:14px}
+.risk27>div,.totals27>div{padding:13px;background:var(--tint);font-size:13px;font-weight:bold;text-align:center;border-radius:16px}
+.risk27 b,.totals27 b{display:block;font-size:22px;letter-spacing:-.5px}
+.totals27>div{background:var(--iris);color:var(--violet);text-align:left}
+.totals27>div+div{background:var(--sand);color:var(--amber)}
+.totals27 b{font-size:19px;margin-top:6px}
+.impact27{background:var(--soft);padding:15px;margin-top:16px;border-radius:16px;font-size:14px}
+.impact27>:not(:first-child){margin-top:8px}
+.movement27 .end svg{width:15px;height:15px;color:var(--muted)}
+.movement27 small.remark27{color:var(--fg)}
+#events27 .item,#queue27 .item{padding:14px 0}
+#events27 .tile{display:none}
+#events27 .item>.grow>b{display:none}
+#events27 .item>.grow>small:first-of-type{font-size:14px;color:var(--fg);font-weight:700}
+#body .menu small{margin-top:3px}
+#body .menu span{min-width:0}
+#impact27+.primary,#apply27{margin-bottom:4px}
+@media(max-width:360px){
+ .tools26 button{gap:4px;font-size:12px}
+ .tools26{gap:6px}
+ .actions24.shortcuts27 button{font-size:12px;padding:9px 2px}
+ .risk27>div,.totals27>div{padding:10px 5px}
+ .totals27 small{font-size:11px}
+ #queue27 .tile{display:none}
+ .movement27 .tile{display:none}
+}
+#body .balance{margin-bottom:4px}
+#body .balance+small{margin:0 0 6px}
+.shortcuts27+.holdLink27{margin-top:0}
+#body .shortcuts27 svg{height:18px;width:18px}
+#body .shortcuts27 button{font-size:13px}
+#body .holdLink27 span{flex:1}
+@media(max-width:360px){#body .shortcuts27 button{font-size:12px}.tools26 button{font-size:12px}}
