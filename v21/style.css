@@ -309,3 +309,93 @@ dialog[open]{animation:rise .2s}
  #label24{border:0;width:min(62mm,100%);padding:1mm 0;margin:0 auto;font-size:10pt;line-height:1.2}
  #label24 small{font-size:9pt}
 }
+
+/* StockFlow 2.5 • reports */
+#bell{position:relative}
+#alertNum{position:absolute;right:0;top:0;font-size:10px;color:white;background:#e04655;border:2px solid var(--base);border-radius:20px;min-width:19px;line-height:15px;padding:0 4px}
+.jump25,.stats25,.facts25{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.jump25{margin:17px 0 12px;grid-column:1/-1}
+.jump25 button{display:flex;align-items:center;min-height:51px;padding:12px 14px;border-radius:16px;background:var(--paper);box-shadow:var(--shadow);border:1px solid var(--line);font-size:14px}
+.jump25 svg:first-child{color:var(--brand);margin-right:10px}
+.jump25 button+button svg:first-child{color:var(--violet)}
+.jump25 svg:last-child{margin-left:auto;width:17px;color:var(--muted)}
+#deviceNotice{justify-content:center;gap:8px}
+#riskList,.member25,.line25,.ledger25,.chart25{margin-top:15px}
+.reportHead .icon,.calendar25 button:first-child{transform:rotate(180deg)}
+.reportHead .icon{margin-left:-9px;background:var(--paper)}
+.reportHead .text{padding:0 10px;font-size:14px;gap:6px;background:var(--pale);border-radius:14px}
+.range25{display:grid;grid-template-columns:112px 1fr;gap:10px;margin:0 0 14px}
+.range25 select,.rangePlan select{padding:7px 11px;font-weight:700;font-size:14px;min-height:46px}
+.calendar25{display:flex;align-items:center;justify-content:space-between;background:var(--paper);border:1px solid var(--line);border-radius:14px}
+.calendar25 label{position:relative;margin:0;font-size:14px;text-align:center;padding:10px 0;flex:1}
+.calendar25 input{opacity:0;position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0;min-height:0;cursor:pointer}
+.calendar25 label:focus-within{outline:2px solid var(--brand);border-radius:6px}
+.calendar25 input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.calendar25 .icon{width:36px}
+.stats25 .panel{padding:15px 18px}
+.stats25 .row{justify-content:flex-start;gap:9px;font-size:14px}
+.stats25 .tile{width:32px;height:32px;border-radius:12px}
+.stats25 strong,.plan25 strong{display:block;margin-top:8px;font-size:28px;letter-spacing:-.04em;line-height:1.23}
+.stats25 em,.plan25 em{letter-spacing:0;font-size:14px;color:var(--muted)}
+.chart25{--entry:#0ab78c;--exit:#f99a37}
+.legend25{display:flex;align-items:center;margin:14px 0 22px;font-size:12px;color:var(--muted)}
+.legend25 span{margin-right:18px}
+.legend25 small{margin-left:auto}
+.legend25 span:before{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--entry);margin-right:5px}
+.legend25 span+span:before{background:var(--exit)}
+.plot25{display:flex;height:143px;margin-bottom:33px}
+.axis25,.bars25{display:flex;justify-content:space-between}
+.axis25{flex-direction:column;align-items:flex-end;margin:-8px 9px -8px 0}
+.plot25 small{font-size:10px}
+.bars25{flex:1;min-width:0;border-bottom:1px solid var(--line);background:linear-gradient(to bottom,var(--line) 1px,transparent 1px) 0 0/100% 50%}
+.bars25 button{flex:1;min-width:0;display:flex;align-items:flex-end;justify-content:center;height:100%;position:relative;border-radius:6px 6px 0 0}
+.bars25 button[aria-pressed=true]{background:var(--pale)}
+.bars25 small{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);font-weight:400}
+.bars25 i{width:33%;max-width:16px;border-radius:4px 4px 0 0;background:var(--entry)}
+.bars25 i+i{background:var(--exit);margin-left:1px}
+.months25 i{width:42%}
+.months25 button[aria-pressed=true]{box-shadow:0 2px var(--brand)}
+.focus25{font-size:13px;font-weight:700;gap:7px;background:var(--soft);padding:12px;border-radius:13px;flex-wrap:wrap}
+.focus25 b{margin-right:auto}
+.ledger25 .line:last-child{border:0;padding-bottom:0;color:var(--brand);font-weight:bold}
+.sub25{margin:24px 0 12px}
+.facts25{margin-top:16px;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.facts25 div{background:var(--soft);padding:12px;border-radius:13px}
+.facts25 b{font-size:15px;display:block;margin:3px 0}
+.rangePlan{font-size:14px;margin-bottom:14px}
+.rangePlan select{width:115px}
+.plan25{background:linear-gradient(120deg,#1d5eee,#1a41c6);border-radius:22px;color:white;padding:21px}
+.plan25 strong{font-size:33px}
+.plan25 small,.plan25 em,.plan25 p{color:#ecf3ff}
+.plan25 p,.explain25{font-size:13px;line-height:1.5}
+.plan25 p{margin:10px 0 0}
+.explain25{margin:13px 2px 17px}
+.foot25{text-align:center;font-size:12px}
+.foot25 button{display:inline-block}
+@media(min-width:900px){.jump25{margin:0}}
+@media(max-width:580px){
+ .facts25{grid-template-columns:1fr 1fr}
+ .range25{grid-template-columns:96px 1fr;gap:7px}
+ .range25 select{font-size:13px;padding:6px}
+ .calendar25 label{font-size:13px}
+ .calendar25 .icon{width:29px}
+ .stats25 .panel{padding:13px}
+ .stats25 strong{font-size:24px}
+ .plot25{height:125px}
+ .focus25{font-size:12px}
+}
+@media(max-width:370px){
+ .bar .brand{font-size:19px}
+ .bar .brand img{width:29px;height:29px}
+ .bar .actions{gap:0}
+ .bar .actions .icon{width:39px}
+ .calendar25 label{font-size:12px}
+ .range25{grid-template-columns:85px 1fr}
+ .jump25 button{padding:10px;font-size:13px}
+ .jump25{gap:8px}
+ .focus25{font-size:11px}
+}
+.calendar25 input{top:0;left:0;max-width:100%;min-width:0}
+.bars25 small{white-space:nowrap}
+.focus25 .amber{margin-left:5px}
+@supports not (inset:0){.reportHead .grow,.stats25 .row b{margin-left:9px}.sku24 svg,.jump25 svg{flex-shrink:0}}

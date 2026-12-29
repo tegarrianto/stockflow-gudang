@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f6fb">
-<title>StockFlow 2.4 · Gudang</title>
+<title>StockFlow 2.5 · Gudang</title>
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=240">
+<link rel="stylesheet" href="style.css?v=250">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('sf-theme')||'light'}catch{}</script>
 </head>
 <body>
@@ -19,7 +19,7 @@
   <div class="scene">
    <div class="brand"><img src="icon.svg" alt="">StockFlow</div>
    <img class="art" src="depot.svg" alt="">
-   <div class="sceneText">Inventori gudang <span>v2.4</span></div>
+   <div class="sceneText">Inventori gudang <span>v2.5</span></div>
   </div>
   <div class="loginBody">
    <h1>Selamat datang</h1>
@@ -39,7 +39,7 @@
  <header><div class="frame bar">
   <button class="brand" data-go="home"><img src="icon.svg" alt="">StockFlow</button>
   <nav id="nav" aria-label="Menu utama"></nav>
-  <div class="actions"><button class="icon" id="refresh" aria-label="Perbarui stok"><i data-icon="refresh"></i></button><button id="account" aria-label="Menu akun dan pengaturan"></button></div>
+  <div class="actions"><button class="icon" id="bell" aria-label="Peringatan stok" data-alerts><i data-icon="bell"></i><b id="alertNum" hidden></b></button><button class="icon" id="refresh" aria-label="Perbarui stok"><i data-icon="refresh"></i></button><button id="account" aria-label="Menu akun dan pengaturan"></button></div>
  </div></header>
  <main class="frame">
  <div id="network" role="status" hidden></div>
@@ -56,5 +56,5 @@
 <script src="JsBarcode.code128.min.js"></script>
 <script src="../v2/config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=240"></script>
+<script src="app.js?v=250"></script>
 </body></html>

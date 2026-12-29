@@ -1,6 +1,9 @@
 'use strict';
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+ graph:'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
+ supply:'M3 12v8h18v-8M3 12h5l2 3h4l2-3h5M12 2v8M8 6l4 4 4-4',
+ bell:'M18 9a6 6 0 0 0-12 0c0 5-2 6-3 8h18c-1-2-3-3-3-8M10 20a2.4 2.4 0 0 0 4 0M12 2v1',
  archive:'M3 4h18v4H3zM5 8v12h14V8m-9 5h4',
  edit:'M4 16 16 4l4 4L8 20H4zm10-10 4 4',
  print:'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zm11-2h1',
@@ -57,8 +60,9 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.4</small></div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.5</small></div>
  ${menu(dark?'sun':'moon',dark?'Gunakan tema terang':'Gunakan tema gelap','data-theme-switch')}
+ ${menu('graph','Laporan stok dan tim','data-report="balance"')}
  ${menu('down','Ekspor stok CSV','data-export')}
  ${!matchMedia('(display-mode: standalone)').matches?menu('plus',installPrompt?'Pasang StockFlow':'Cara pasang di HP','data-install'):''}
  ${menu('exit','Keluar dari akun','data-logout')}`);
@@ -87,6 +91,7 @@ function home(){
  <div class="hero"><div class="row heroMain"><div><span>Total stok</span><strong class="${total.length>9?'longTotal':total.length>6?'mediumTotal':''}">${total} <em>unit</em></strong></div><img class="art" src="depot.svg" alt=""></div>
  <div class="stats">${[['Semua',vs.length,'Total SKU'],['Menipis',low.length,'Menipis'],['Habis',out.length,'Habis']].map(([k,n,s])=>`<button data-stock="${k}"><b>${N(n)}</b><small>${s}</small></button>`).join('')}</div></div>
  <div class="quick">${[['IN','Masuk','green'],['OUT','Keluar','amber'],['batch','Massal','violet'],['count','Opname','blue']].map(([k,t,c])=>`<button data-quick="${k}"><span class="tile ${c}">${ico(k)}</span>${t}</button>`).join('')}</div>
+ <div class="jump25"><button data-report="balance">${ico('graph')} Laporan ${ico('right')}</button><button data-report="supply">${ico('supply')} Restock ${ico('right')}</button></div>
  ${pending?`<button class="prompt" data-go="count">${ico('count')}${pending} opname menunggu persetujuan ${ico('right')}</button>`:''}
  <div class="columns"><section>${section('Perlu perhatian','risk')}<div class="list">${risk.slice(0,5).map(v=>stockRow(v)).join('')||empty(vs.length?'Semua stok di atas batas minimum.':'Belum ada varian.',vs.length?'check':'box')}</div></section>
  <section>${section('Mutasi terbaru','history')}<div class="list">${activity(moves.slice(0,5))}</div></section></div>`
@@ -640,15 +645,296 @@ function importForm(){
  }
 }
 function csv(name,rows){
- const cell=v=>{let s=String(v??'');if(/^\s*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+ const cell=v=>{let s=String(v??'');if(typeof v==='string'&&/^\s*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
  const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download=name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
 }
 function exportStock(){csv('StockFlow-'+new Date().toISOString().slice(0,10),[['SKU','Produk','Varian','Kategori','Lokasi','Stok','Minimum','Terakhir dicek'],...vs.map(v=>[v.sku,v.name,v.label,v.category,detailed(v)?zoneList(v).map(([z,q])=>zoneName(z)+' ('+q+')').join(' / '):v.location,v.stock,v.minimum_stock,v.last_verified_at])])}
+// StockFlow 2.5. Alerts use the complete active catalog, independent of the history list.
+let lastRisk25=null;
+const flagged25=()=>vs.filter(v=>status(v)!=='Tersedia').sort((a,b)=>a.stock-b.stock);
+const pref25=()=> 'sf25-alerts-'+new URL(window.STOCKFLOW_CONFIG.url).host+'-'+user.id;
+function notifyEnabled25(){try{return localStorage.getItem(pref25())==='1'&&window.Notification?.permission==='granted'}catch{return false}}
+function syncBell25(){
+ const list=flagged25(),badge=$('#alertNum');
+ badge.hidden=!list.length;badge.textContent=list.length>99?'99+':list.length;
+ $('#bell').setAttribute('aria-label','Peringatan stok, '+N(list.length)+' SKU');
+ const raised=list.filter(v=>lastRisk25&&(!lastRisk25.has(v.id)||(!+v.stock&&lastRisk25.get(v.id)>0)));
+ lastRisk25=new Map(list.map(v=>[v.id,Number(v.stock)]));
+ if(!raised.length)return;
+ const msg=raised.length===1?raised[0].sku+' · '+status(raised[0])+' · '+N(raised[0].stock)+' unit':N(raised.length)+' SKU baru menipis atau habis';
+ if(!dialog.open&&!busy)toast(msg);
+ if(notifyEnabled25()&&navigator.serviceWorker)navigator.serviceWorker.getRegistration('./').then(r=>r?.showNotification('StockFlow · Peringatan stok',{body:msg,icon:'icon192.png',tag:'stockflow-risk'})).catch(()=>{})
+}
+function alerts25(){
+ const list=flagged25(),zero=list.filter(v=>!+v.stock).length;
+ const supported='Notification' in window&&'serviceWorker' in navigator;
+ sheet('Peringatan stok',`<div class="row name24"><b>${N(zero)} habis</b><span>${N(list.length-zero)} menipis</span></div>
+ <p>Stok menipis saat jumlahnya sama dengan atau di bawah batas minimum.</p>
+ <button class="soft wide" data-report="supply">${ico('supply')} Lihat saran restock ${ico('right')}</button>
+ ${supported?`<button class="text wide" id="deviceNotice">${ico('bell')} ${notifyEnabled25()?'Matikan':'Aktifkan'} notifikasi perangkat</button><small>Untuk perubahan status saat aplikasi terbuka dan aktif di perangkat ini.</small>`:''}
+ ${list.length>8?search('Cari SKU, produk, atau rak','','riskQuery'):''}<div id="riskList"></div>`);
+ let cap=40;
+ const draw=()=>{
+  const rows=list.filter(v=>matches(v.index,$('#riskQuery')?.value||''));
+  $('#riskList').innerHTML=rows.slice(0,cap).map(v=>stockRow(v)).join('')||empty(list.length?'Tidak ada yang cocok.':'Semua stok di atas batas minimum.','check');
+  if(rows.length>cap){$('#riskList').innerHTML+='<button class="soft wide" id="riskNext">Tampilkan lagi</button>';$('#riskNext').onclick=()=>{cap+=40;draw()}}
+ };
+ if($('#riskQuery'))$('#riskQuery').oninput=()=>{cap=40;draw()};draw();
+ if(supported)$('#deviceNotice').onclick=async()=>{
+  const key=pref25(),on=notifyEnabled25(),target=$('#deviceNotice');
+  try{
+   if(!on){
+    if(await Notification.requestPermission()!=='granted')return toast('Izin belum aktif. Peringatan di aplikasi tetap tersedia.');
+    if(!(await navigator.serviceWorker.getRegistration('./'))?.active)return toast('Muat ulang untuk mengaktifkan notifikasi perangkat.')
+   }
+   if(!target.isConnected)return;
+   localStorage.setItem(key,on?'0':'1');alerts25();toast(on?'Notifikasi perangkat dimatikan.':'Notifikasi perangkat aktif.')
+  }catch{toast('Gunakan lonceng di aplikasi pada perangkat ini.')}
+ }
+}
+const wib25=()=>new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+const iso25=d=>d.toISOString().slice(0,10);
+const day25=d=>new Date(d+'T00:00:00Z');
+const format25=(d,monthly)=>day25(d).toLocaleDateString('id-ID',{day:monthly?undefined:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+const current25=r=>r.monthly?wib25().slice(0,7)===r.day.slice(0,7):wib25()===r.day;
+function newReport25(view){
+ return {view,day:wib25(),monthly:false,horizon:14,slot:null,query:'',cap:35,data:null,error:false,loading:false,seq:0}
+}
+// Read only the columns needed for each view. Paginate by primary key, not by
+// offset or the last 200 mutations on the history screen.
+async function readReport25(r,seq){
+ const {view,monthly,day}=r;
+ const active=()=>r.seq===seq&&ui.report===r&&ui.page==='report'&&user;
+ const as_of=new Date().toISOString(),today=wib25(),first_day=monthly?day.slice(0,7)+'-01':day;
+ const end=shift25({day:first_day,monthly},1);
+ const days=(day25(end)-day25(first_day))/86400000;
+ const midnight=d=>new Date(d+'T00:00:00+07:00').toISOString();
+ const t0=midnight(first_day),t1=midnight(end),usageStart=midnight(iso25(new Date(+day25(today)-29*86400000)));
+ const base={days,as_of,today,first_day,items:[],series:[],team:[]};
+ async function walk(table,cols,scope,consume,pk='id'){
+  let after=null;
+  for(;;){
+   if(!active())throw Error('Batal');
+   let q=scope(db.from(table).select(cols)).order(pk).limit(500);
+   if(after!==null)q=q.gt(pk,after);
+   const {data,error}=await q;
+   if(error)throw error;
+   for(const row of data)consume(row);
+   if(data.length<500)return;
+   const last=data[data.length-1][pk];
+   if(!last||last===after)throw Error('Halaman data tidak valid');
+   after=last
+  }
+ }
+ const period=col=>q=>q.gte(col,t0).lt(col,t1);
+ if(view==='team'){
+  const team=new Map();
+  await walk('profiles','user_id,display_name',q=>q,p=>team.set(p.user_id,{id:p.user_id,name:p.display_name,last_at:null,receipts:0,issues:0,incoming:0,outgoing:0,counts:0,reviews:0,transfers:0,placements:0}),'user_id');
+  function hit(id,time,k){
+   const a=team.get(id);if(!a)return;
+   a[k]++;if(!a.last_at||Date.parse(time)>Date.parse(a.last_at))a.last_at=time;
+   return a
+  }
+  await Promise.all([
+   walk('stock_movements','id,kind,delta,actor_id,created_at',q=>period('created_at')(q).in('kind',['IN','OUT']),m=>{
+    const entry=m.kind==='IN',a=hit(m.actor_id,m.created_at,entry?'receipts':'issues');
+    if(a)a[entry?'incoming':'outgoing']+=Math.abs(m.delta)
+   }),
+   walk('stock_counts','id,counted_by,counted_at',period('counted_at'),c=>hit(c.counted_by,c.counted_at,'counts')),
+   walk('stock_counts','id,reviewed_by,reviewed_at',period('reviewed_at'),c=>hit(c.reviewed_by,c.reviewed_at,'reviews')),
+   walk('sf_location_log','id,actor_id,created_at,action',q=>period('created_at')(q).in('action',['transfer','set']),l=>hit(l.actor_id,l.created_at,l.action==='set'?'placements':'transfers'))
+  ]);
+  base.team=[...team.values()].sort((a,b)=>(Date.parse(b.last_at)||0)-(Date.parse(a.last_at)||0));
+  return base
+ }
+ for(let attempt=0;attempt<2;attempt++){
+  const products25=new Map(),variants25=new Map(),series=new Map();
+  await Promise.all([
+   walk('products','id,name',q=>q,p=>products25.set(p.id,p.name)),
+   walk('variants','id,sku,label,stock,minimum_stock,product_id,archived_at,sf_rev',q=>q,v=>{
+    variants25.set(v.id,{id:v.id,sku:v.sku,label:v.label,product:v.product_id,archived:!!v.archived_at,rev:v.sf_rev,
+     stock:Number(v.stock),minimum:Number(v.minimum_stock),used:0,start_qty:Number(v.stock),end_qty:Number(v.stock),events:0,incoming:0,outgoing:0,initial:0,correction:0})
+   })
+  ]);
+  let changed=false;
+  if(view==='supply'){
+   await walk('stock_movements','id,variant_id,delta',q=>q.gte('created_at',usageStart).lt('created_at',midnight(shift25({day:today,monthly:false},1))).eq('kind','OUT'),m=>{
+    const a=variants25.get(m.variant_id);if(!a){changed=true;return}a.used+=Math.abs(m.delta)
+   })
+  }else{
+   // Rewind the current balance through later mutations for historical periods.
+   await walk('stock_movements','id,variant_id,kind,delta,created_at',q=>q.gte('created_at',t0),m=>{
+    const a=variants25.get(m.variant_id);if(!a){changed=true;return}
+    const time=Date.parse(m.created_at),delta=Number(m.delta);
+    a.start_qty-=delta;
+    if(time>=Date.parse(t1)){a.end_qty-=delta;return}
+    a.events++;
+    if(m.kind==='OPENING'){a.initial+=delta;return}
+    if(m.kind==='ADJUSTMENT'){a.correction+=delta;return}
+    const key=m.kind==='IN'?'incoming':'outgoing';
+    const local=new Date(time+7*3600000),bucket=monthly?local.getUTCDate()-1:Math.floor(local.getUTCHours()/2);
+    if(!series.has(bucket))series.set(bucket,{bucket,incoming:0,outgoing:0});
+    series.get(bucket)[key]+=Math.abs(delta);a[key]+=Math.abs(delta)
+   })
+  }
+  // Retry once if another person's work changed the snapshot during pagination.
+  let size=0;
+  await walk('variants','id,sf_rev,stock,archived_at',q=>q,v=>{
+   size++;const a=variants25.get(v.id);
+   if(!a||a.rev!==v.sf_rev||a.stock!==Number(v.stock)||a.archived!==!!v.archived_at)changed=true
+  });
+  if(changed||size!==variants25.size)continue;
+  base.items=[...variants25.values()].filter(a=>!a.archived||a.events||a.end_qty).sort((a,b)=>a.sku.localeCompare(b.sku));
+  for(const a of base.items)a.name=products25.get(a.product)||'Produk';
+  base.series=[...series.values()];
+  return base
+ }
+ throw Error('Data berubah saat laporan dimuat.')
+}
+
+async function fetch25(){
+ const r=ui.report,seq=++r.seq;
+ r.loading=true;r.error=false;r.slot=null;r.data=null;r.query='';r.cap=35;render();
+ try{
+  const data=await readReport25(r,seq);
+  if(!Array.isArray(data?.items)||!Array.isArray(data?.series)||!Array.isArray(data?.team))throw Error();
+  if(seq===r.seq)r.data=data
+ }catch{if(seq===r.seq)r.error=true}
+ finally{
+  if(seq===r.seq){r.loading=false;if(ui.report===r&&ui.page==='report')render()}
+ }
+}
+function open25(view){
+ closeSheet();ui.bulk=false;ui.page='report';ui.report=newReport25(view);window.scrollTo(0,0);fetch25()
+}
+function shift25(r,step){
+ const d=day25(r.day);
+ if(r.monthly)d.setUTCMonth(d.getUTCMonth()+step,1);else d.setUTCDate(d.getUTCDate()+step);
+ return iso25(d)
+}
+function changeDate25(d){
+ if(!d)return;
+ const r=ui.report;
+ if(r.monthly)d=d.slice(0,7)+'-01';
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>wib25()||d<'2000-01-01'){toast('Pilih periode yang sudah berjalan.');render();return}
+ r.day=d;fetch25()
+}
+function period25(r){
+ const key=r.monthly?7:10;
+ return `<div class="range25">
+ <select aria-label="Periode laporan" id="granularity"><option value="day" ${r.monthly?'':'selected'}>Harian</option><option value="month" ${r.monthly?'selected':''}>Bulanan</option></select>
+ <div class="calendar25"><button class="icon" aria-label="Periode sebelumnya" data-shift="-1" ${r.day==='2000-01-01'?'disabled':''}>${ico('right')}</button>
+ <label>${esc(format25(r.day,r.monthly))}<input id="anchor25" aria-label="Pilih periode" type="${r.monthly?'month':'date'}" min="${'2000-01-01'.slice(0,key)}" value="${r.day.slice(0,key)}" max="${wib25().slice(0,key)}"></label>
+ <button class="icon" aria-label="Periode berikutnya" data-shift="1" ${current25(r)?'disabled':''}>${ico('right')}</button></div></div>`
+}
+function reportPage25(){
+ const r=ui.report,d=r.data;
+ return `<div class="row reportHead"><button class="icon" data-go="home" aria-label="Kembali ke beranda">${ico('right')}</button><h1 class="grow">Laporan</h1><button class="text" data-download-report ${d?'':'disabled'}>${ico('down')} CSV</button></div>`+
+ tabs('report-tab',[['balance','Stok'],['team','Aktivitas tim'],['supply','Restock']],r.view)+
+ (r.view==='supply'?`<div class="row rangePlan"><b>Siapkan stok untuk</b><select aria-label="Cakupan restock" id="horizon25">${[7,14,30].map(n=>`<option value="${n}" ${n===r.horizon?'selected':''}>${n} hari</option>`).join('')}</select></div>`:period25(r))+
+ (r.error?'<div class="panel"><p>Laporan belum termuat. Periksa koneksi dan coba lagi.</p><button class="soft wide" data-reload-report>Muat ulang</button></div>':!d?empty('Memuat laporan…','refresh'):
+ (r.view==='balance'?balance25(r):r.view==='team'?team25(r):supply25(r))+
+ `<p class="foot25">Data per ${dt(d.as_of)} · <button class="text" data-reload-report>Perbarui</button></p>`)
+}
+function totals25(items){
+ const sums={start_qty:0,incoming:0,outgoing:0,correction:0,initial:0,end_qty:0,events:0};
+ for(const x of items)for(const k of Object.keys(sums))sums[k]+=Number(x[k]);
+ return sums
+}
+function points25(r){
+ const points=Array.from({length:r.monthly?r.data.days:12},(_,i)=>({incoming:0,outgoing:0,i}));
+ for(const v of r.data.series)if(points[v.bucket])Object.assign(points[v.bucket],v);
+ return points
+}
+const hour25=n=>String(n).padStart(2,'0');
+function bucketName25(r,i){return r.monthly?format25(r.day.slice(0,8)+hour25(i+1),false):hour25(i*2)+'.00–'+hour25(i*2+1)+'.59 WIB'}
+function graph25(r){
+ const ps=points25(r),peak=Math.max(1,...ps.flatMap(x=>[x.incoming,x.outgoing]));
+ const last=ps.filter(p=>p.incoming||p.outgoing).pop(),slot=r.slot??last?.i,sel=ps[slot];
+ const step=peak>5?Math.ceil(peak/4)*4:peak;
+ const bar=n=>n?Math.max(2,Math.round(n*100/step)):0;
+ return `<section class="panel chart25"><div class="row"><h2>Arus barang</h2><small>${r.monthly?'Per tanggal':'Per 2 jam'} · WIB</small></div>
+ <div class="legend25"><span>Masuk</span><span>Keluar</span><small>unit</small></div>
+ ${last?`<div class="plot25"><div class="axis25"><small>${N(step)}</small><small>${N(step/2)}</small><small>0</small></div><div class="bars25 ${r.monthly?'months25':''}">${ps.map((p,i)=>{
+ const label=r.monthly?i===0||(i+1)%5===0?i+1:'':i%2===0?hour25(i*2):'';
+ return `<button data-slot="${i}" aria-pressed="${slot===i}" aria-label="${bucketName25(r,i)}, masuk ${p.incoming}, keluar ${p.outgoing}"><i style="height:${bar(p.incoming)}%"></i><i style="height:${bar(p.outgoing)}%"></i><small>${label}</small></button>`
+ }).join('')}</div></div>
+ <div class="row focus25"><b>${bucketName25(r,slot)}</b><span class="green">↙ ${N(sel.incoming)}</span><span class="amber">↗ ${N(sel.outgoing)}</span></div>`:empty('Belum ada barang masuk atau keluar pada periode ini.','graph')}
+ </section>`
+}
+function balance25(r){
+ const s=totals25(r.data.items);
+ return `<div class="stats25">${[['IN','Masuk',s.incoming,'green'],['OUT','Keluar',s.outgoing,'amber']].map(([i,t,n,c])=>`<div class="panel"><div class="row"><span class="tile ${c}">${ico(i)}</span><b>${t}</b></div><strong>${N(n)} <em>unit</em></strong></div>`).join('')}</div>
+ <div id="plotPanel">${graph25(r)}</div>
+ <section class="panel ledger25"><div class="row"><h2>Saldo stok</h2><small>${N(s.events)} mutasi</small></div>
+ ${[['Awal periode',N(s.start_qty)],...(s.initial?[['Stok awal dicatat',signed(s.initial)]]:[]),['Selisih masuk dan keluar',signed(s.incoming-s.outgoing)],['Koreksi opname',signed(s.correction)],[r.data.first_day.slice(0,r.monthly?7:10)===r.data.today.slice(0,r.monthly?7:10)?'Saldo saat ini':'Akhir periode',N(s.end_qty)]].map(([t,n])=>`<div class="row line"><span>${t}</span><b>${n} unit</b></div>`).join('')}</section>
+ <h2 class="sub25">Rincian per SKU</h2>${reportList25(r)}`
+}
+function team25(r){
+ return `<p>Aktivitas per anggota dalam periode ini. Transaksi massal dihitung per SKU.</p>${r.data.team.map(a=>`<section class="panel member25">
+ <div class="row"><span class="tile blue">${esc(a.name.trim().slice(0,1).toUpperCase())}</span><div class="grow"><b>${esc(a.name)}</b><small>${a.last_at?'Terakhir '+dt(a.last_at):'Belum ada aktivitas tercatat'}</small></div></div>
+ ${a.last_at?`<div class="facts25">${[['Masuk',N(a.incoming)+' unit',N(a.receipts)+' mutasi'],['Keluar',N(a.outgoing)+' unit',N(a.issues)+' mutasi'],['Opname',N(a.counts)+' hitung',N(a.reviews)+' ditinjau'],['Lokasi',N(a.transfers)+' pindah',N(a.placements)+' pengaturan']].map(([k,x,y])=>`<div><small>${k}</small><b>${x}</b><small>${y}</small></div>`).join('')}</div>`:''}
+ </section>`).join('')||empty('Belum ada aktivitas tim.','history')}`
+}
+function suggested25(r){
+ return r.data.items.filter(a=>!a.archived).map(a=>{
+  const target=Number(a.minimum)+Math.ceil(a.used*r.horizon/30);
+  return {...a,target,need:Math.max(0,target-a.stock)}
+ }).filter(a=>a.need>0||a.stock<=a.minimum).sort((a,b)=>(a.stock>0)-(b.stock>0)||b.need-a.need||a.sku.localeCompare(b.sku))
+}
+function supply25(r){
+ const rows=suggested25(r),n=rows.filter(a=>a.need).length;
+ return `<section class="plan25"><small>Usulan restock · ${N(n)} SKU</small><strong>${N(rows.reduce((s,x)=>s+x.need,0))} <em>unit</em></strong><p>Target = stok minimum + pemakaian ${r.horizon} hari. Estimasi dari barang keluar 30 hari terakhir termasuk hari ini, dibulatkan ke atas.</p></section>
+ <p class="explain25">Tanpa riwayat keluar, saran hanya mengacu ke stok minimum. Stok tidak berubah otomatis.</p>${reportList25(r)}`
+}
+function reportList25(r){
+ return search('Cari produk, varian, atau SKU',r.query,'query25')+`<div id="list25">${reportRows25(r)}</div>`
+}
+function reportRows25(r){
+ const plan=r.view==='supply';
+ const rows=(plan?suggested25(r):r.data.items.slice().sort((a,b)=>b.outgoing-a.outgoing||b.events-a.events)).filter(x=>matches([x.sku,x.name,x.label].join(' '),r.query));
+ return `<div class="list">${rows.slice(0,r.cap).map(a=>`<button class="item" data-sku-report="${a.id}"><span class="grow"><b>${esc(a.name)}</b><small>${join(a.label,a.sku,a.archived?'Arsip':'')}</small>
+ <small>${plan?`Stok ${N(a.stock)} · Min. ${N(a.minimum)} · Keluar 30 hari ${N(a.used)}`:`<span class="green">+${N(a.incoming)} masuk</span> · <span class="amber">${N(a.outgoing)} keluar</span>`}</small></span>
+ <span class="end"><b class="${plan?'blue':''}">${plan?a.need?'+'+N(a.need):'Cek':N(a.end_qty)}</b><small>${plan?'Restock':'Saldo'}</small></span></button>`).join('')||empty(r.query?'Tidak ada yang cocok.':plan?'Belum ada SKU yang perlu restock.':'Belum ada SKU.','box')}</div>${rows.length>r.cap?'<button class="soft wide" data-more-report>Tampilkan lagi</button>':''}`
+}
+function skuReport25(id){
+ const r=ui.report,plan=r.view==='supply',a=(plan?suggested25(r):r.data.items).find(x=>x.id===id);
+ if(!a)return;
+ const rows=plan?[['Stok saat ini',a.stock],['Stok minimum',a.minimum],['Keluar 30 hari',a.used],['Target '+r.horizon+' hari + minimum',a.target],['Saran restock',a.need]]:
+ [['Saldo awal',a.start_qty],['Stok awal dicatat',a.initial],['Masuk',a.incoming],['Keluar',a.outgoing],['Koreksi',signed(a.correction)],['Saldo akhir',a.end_qty]];
+ sheet(plan?'Saran restock':'Rincian stok',`<div class="who"><b>${esc(a.name)}</b><small>${join(a.label,a.sku)}</small></div>
+ ${rows.map(([k,n])=>`<div class="row line"><span>${k}</span><b>${typeof n==='string'?n:N(n)} unit</b></div>`).join('')}
+ ${plan&&!a.need?'<p>Stok mencapai target. Cek batas minimum dan pemakaian sebelum memesan.</p>':''}
+ ${find(id)&&!find(id).archived_at?`<button class="soft wide" data-detail="${id}">Lihat produk ${ico('right')}</button>`:''}`)
+}
+function download25(r){
+ if(!r?.data)return;
+ const d=r.data,tag=r.day.slice(0,r.monthly?7:10);
+ if(r.view==='supply')return csv('Restock-'+d.today+'-'+r.horizon+'hari',[['Per WIB','SKU','Produk','Varian','Stok','Minimum','Keluar 30 hari','Cakupan hari','Target','Saran unit'],...suggested25(r).map(a=>[dt(d.as_of),a.sku,a.name,a.label,a.stock,a.minimum,a.used,r.horizon,a.target,a.need])]);
+ if(r.view==='team')return csv('Tim-'+tag,[['Periode WIB','Anggota','Mutasi masuk','Unit masuk','Mutasi keluar','Unit keluar','Hitung','Tinjau','Pindah','Atur lokasi','Terakhir WIB'],...d.team.map(a=>[tag,a.name,a.receipts,a.incoming,a.issues,a.outgoing,a.counts,a.reviews,a.transfers,a.placements,a.last_at?dt(a.last_at):''])]);
+ const fields=['start_qty','initial','incoming','outgoing','correction','end_qty','events'],t=totals25(d.items);
+ csv('Laporan-'+tag,[['Periode WIB','SKU','Produk','Varian','Saldo awal','Stok awal dicatat','Masuk','Keluar','Koreksi','Saldo akhir','Mutasi'],...d.items.map(a=>[tag,a.sku,a.name,a.label,...fields.map(f=>a[f])]),[tag,'TOTAL','','',...fields.map(f=>t[f])]])
+}
+$('#content').addEventListener('change',e=>{
+ if(ui.page!=='report')return;
+ const t=e.target,r=ui.report;
+ if(t.id==='granularity'){
+  r.monthly=t.value==='month';changeDate25(!r.monthly&&currentMonth25(r)?wib25():r.day)
+ }
+ if(t.id==='anchor25')changeDate25(t.value);
+ if(t.id==='horizon25'){r.horizon=Number(t.value);r.query='';r.cap=35;render()}
+});
+const currentMonth25=r=>r.day.slice(0,7)===wib25().slice(0,7);
+function reportTab25(view){
+ const r=ui.report;r.view=view;r.query='';r.cap=35;
+ fetch25()
+}
+
 function render(){
  document.querySelector("#content").classList.toggle('dashboard',ui.page==='home');
- document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',ui.page===b.dataset.go?'page':'false'));
- $('#content').innerHTML=({home,box:catalog,moves:movesPage,count:countPage,history:()=>head('Riwayat')+search('Cari SKU, petugas, atau catatan',ui.q)+tabs('filter',['Semua','Masuk','Keluar','Koreksi'].map(x=>[x,x]),ui.filter)+'<div id="results">'+results()+'</div>'})[ui.page]();
+ document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',ui.page===b.dataset.go||(ui.page==='report'&&b.dataset.go==='history')?'page':'false'));
+ $('#content').innerHTML=({home,report:reportPage25,box:catalog,moves:movesPage,count:countPage,history:()=>head('Riwayat',`<button class="text" data-report="balance">${ico('graph')} Laporan</button>`)+search('Cari SKU, petugas, atau catatan',ui.q)+tabs('filter',['Semua','Masuk','Keluar','Koreksi'].map(x=>[x,x]),ui.filter)+'<div id="results">'+results()+'</div>'})[ui.page]();
 }
 function go(page){
  closeSheet();ui.bulk=false;ui.page=page==='risk'?'box':page;ui.filter=page==='risk'?'Perhatian':'Semua';
@@ -656,6 +942,7 @@ function go(page){
 }
 $('#content').oninput=e=>{
  const t=e.target;
+ if(t.id==='query25'){ui.report.query=t.value;ui.report.cap=35;$('#list25').innerHTML=reportRows25(ui.report)}
  if(t.dataset.physical)updatePhysical(t);
  if(t.id==='bulkQuery'){ui.bulkQuery=t.value;ui.bulkLimit=35;$('#bulkResults').innerHTML=bulkRows()}
  if(t.id==='query'){ui.q=t.value;ui.limit=40;$('#results').innerHTML=results()}
@@ -668,6 +955,15 @@ document.addEventListener('click',e=>{
  const d=b.dataset,k=Object.keys(d)[0],v=d[k];
  switch(k){
  case 'go':go(v);break;
+ case 'alerts':alerts25();break;
+ case 'report':open25(v);break;
+ case 'reportTab':reportTab25(v);break;
+ case 'reloadReport':fetch25();break;
+ case 'downloadReport':download25(ui.report);break;
+ case 'skuReport':skuReport25(v);break;
+ case 'shift':changeDate25(shift25(ui.report,Number(v)));break;
+ case 'slot':ui.report.slot=Number(v);$('#plotPanel').innerHTML=graph25(ui.report);break;
+ case 'moreReport':ui.report.cap+=35;$('#list25').innerHTML=reportRows25(ui.report);break;
  case 'close':closeSheet();break;
  case 'themeSwitch':{const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;localStorage.setItem('sf-theme',theme);account();break}
  case 'install':if(installPrompt){closeSheet();installPrompt.prompt();installPrompt=null}else sheet('Pasang di Android','<p>Buka StockFlow di Chrome, ketuk menu ⋮ lalu pilih Tambahkan ke layar utama. Pilih Instal jika tersedia.</p>');break;
@@ -720,7 +1016,7 @@ document.addEventListener('click',e=>{
  }
  if(b.id==='review')review();
  if(b.id==='account')account();
- if(b.id==='refresh')load().catch(()=>toast('Gagal memperbarui stok.'));
+ if(b.id==='refresh'){if(ui.page==='report')fetch25();load().catch(()=>toast('Gagal memperbarui stok.'))}
 });
 async function rpc(name,args){const r=await db.rpc(name,args);if(r.error)throw r.error;return r.data}
 async function run(fn){
@@ -751,7 +1047,8 @@ async function load(auto=false){
   vs=v.map(a=>{const product=map.get(a.product_id);return {...a,name:product?.name||'Produk',category:product?.category||'',index:[a.sku,a.label,places(a),product?.name,product?.category].join(' ')}});
   byId=new Map(vs.map(a=>[a.id,a]));vs=vs.filter(a=>!a.archived_at);moves=m.data;counts=pending.sort((a,b)=>b.counted_at.localeCompare(a.counted_at)).concat(c.data);names=new Map(t.data.map(a=>[a.user_id,a.display_name]));
   stamp=new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB';
-  $('#network').hidden=true;
+  $('#network').hidden=true;syncBell25();
+  if(auto&&ui.page==='report')return;
   if(auto&&(dialog.open||ui.bulk))return;
   if(auto&&$('#results'))$('#results').innerHTML=results();
   else if(!auto||ui.page!=='moves')render()
@@ -803,7 +1100,7 @@ function loginError(error) {
   return 'Gagal memuat akun. Coba lagi atau hubungi Leader.';
 }
 function signedOut(){
- epoch++;request++;closeSheet();user=null;role=null;ui=state();products=[];vs=[];counts=[];moves=[];names.clear();byId.clear();
+ epoch++;request++;lastRisk25=null;$('#alertNum').hidden=true;closeSheet();user=null;role=null;ui=state();products=[];vs=[];counts=[];moves=[];names.clear();byId.clear();
  $('#account').textContent='';$('#content').textContent='';$('#app').hidden=true;$('#auth').hidden=false;$('#splash').hidden=true
 }
 async function startSession(s){
