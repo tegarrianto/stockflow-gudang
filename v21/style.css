@@ -256,3 +256,18 @@ dialog[open]{animation:rise .2s}
 .heroMain .mediumTotal{font-size:clamp(24px,6.9vw,36px)}
 .heroMain .longTotal{font-size:clamp(18px,5vw,28px);overflow-wrap:anywhere}
 .welcome h1{overflow-wrap:anywhere}
+.places{background:var(--soft);border-radius:18px;margin:12px 0 4px;padding:7px 15px 10px;font-size:14px}
+.places b svg{color:var(--brand);width:18px;margin-right:5px}
+.places .spot{padding:8px 0;border-top:1px solid var(--line)}
+.spot b,.tally b{white-space:nowrap}
+.places .loose{color:var(--amber)}
+.places .soft{min-height:42px;font-size:14px;padding:9px 13px}
+.places .row:last-child:not(:empty){margin-top:5px}
+.assign{display:grid;grid-template-columns:minmax(0,1fr) minmax(72px,28%) 34px;gap:8px;align-items:end}
+.assign .icon{width:34px;height:50px;color:var(--red)}
+.assign input{padding:10px}
+.tally{padding:14px;margin:15px 0 7px;border-radius:14px;background:var(--pale);color:var(--brand);font-size:14px}
+#locForm .soft{margin-top:14px}
+#placeLog .line div{margin:4px 0}
+#placeLog{margin-top:12px}
+#unassign[hidden]{display:none}

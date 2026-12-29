@@ -31,7 +31,7 @@ const search=(ph,q='',id='query')=>`<div class="input search">${ico('search')}<i
 const tabs=(id,opts,val)=>`<div class="tabs">${opts.map(([k,v])=>`<button data-${id}="${k}" aria-pressed="${val===k}">${v}</button>`).join('')}</div>`;
 const head=(name,action='')=>`<div class="row heading"><h1>${name}</h1>${action}</div>`;
 const section=(s,go,label='Lihat semua')=>`<div class="row group"><h2>${s}</h2><button class="text" data-go="${go}">${label}${ico('right')}</button></div>`;
-const state=()=>({page:'home',filter:'Semua',q:'',limit:40,kind:'IN',cart:{},note:'',countFilter:'pending'});
+const state=()=>({page:'home',filter:'Semua',q:'',limit:40,kind:'IN',cart:{},zones:{},note:'',countFilter:'pending'});
 let ui=state(),db,user,role,products=[],vs=[],moves=[],counts=[],byId=new Map(),names=new Map(),stamp,epoch=0,request=0,busy=false,installPrompt,timer;
 const leader=()=>role?.role==='leader',title=v=>v?.name||'Varian', find=id=>byId.get(id);
 const who=id=>names.get(id)||'Tim gudang';
@@ -52,7 +52,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.2</small></div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.3</small></div>
  ${menu(dark?'sun':'moon',dark?'Gunakan tema terang':'Gunakan tema gelap','data-theme-switch')}
  ${menu('down','Ekspor stok CSV','data-export')}
  ${!matchMedia('(display-mode: standalone)').matches?menu('plus',installPrompt?'Pasang StockFlow':'Cara pasang di HP','data-install'):''}
@@ -61,7 +61,7 @@ function account(){
 function stockRow(v,attr='data-detail',right=''){
  return `<button class="item" ${attr}="${v.id}">
  <span class="tile ${tone(v)}">${ico('box')}</span>
- <span class="grow"><b>${esc(title(v))}</b><small>${join(v.label,v.location)}</small>${ui.page!=='home'?`<small>${esc(v.sku)}</small>`:''}</span>
+ <span class="grow"><b>${esc(title(v))}</b><small>${join(v.label,places(v))}</small>${ui.page!=='home'?`<small>${esc(v.sku)}</small>`:''}</span>
  ${right||`<span class="end"><b>${N(v.stock)} <em>unit</em></b><small class="${tone(v)}">${status(v)}</small></span>`}
  </button>`
 }
@@ -99,15 +99,170 @@ function results(){
  return `<p class="meta">${N(a.length)} SKU · ${N(a.reduce((s,v)=>s+Number(v.stock),0))} unit</p><div class="list">${a.slice(0,ui.limit).map(v=>stockRow(v)).join('')||empty('Tidak ada varian yang cocok.')}</div>`+more(a);
 }
 const more=a=>a.length>ui.limit?'<button class="soft wide" data-more>Tampilkan lagi</button>':'';
+// Locations: a blank label, a free-text label, or per-place balances with a computed remainder.
+const looseName='Belum ditempatkan';
+const detailed=v=>v.sf_bins!=null;
+const binRows=v=>Object.entries(v.sf_bins||{}).sort(([a],[b])=>a.localeCompare(b,'id',{numeric:true}));
+const loose=v=>v.stock-binRows(v).reduce((s,[,qty])=>s+qty,0);
+const zoneName=s=>s||looseName;
+const places=v=>detailed(v)?binRows(v).map(([name])=>name).concat(loose(v)>0?[looseName]:[]).join(' · '):v.location;
+const zoneList=v=>binRows(v).concat(loose(v)>0?[['',loose(v)]]:[]);
+const optionsFor=rows=>rows.map(([k,n])=>`<option value="${esc(k)}">${esc(zoneName(k))} · ${N(n)} unit</option>`).join('');
+const placeHints=()=>`<datalist id="knownPlaces">${[...new Set(vs.flatMap(v=>detailed(v)?Object.keys(v.sf_bins):[v.location]).filter(Boolean))].slice(0,300).map(z=>`<option value="${esc(z)}"></option>`).join('')}</datalist>`;
+const placeTitle=v=>`<div class="who"><b>${esc(v.name)}</b><small>${join(v.label,v.sku)} · ${N(v.stock)} unit</small></div>`;
+function locationBlock(v){
+ const rows=zoneList(v);
+ return `<section class="places">
+ <div class="row"><b>${ico('pin')} Lokasi</b><button class="text" data-locate="${v.id}">Atur ${ico('right')}</button></div>
+ ${detailed(v)?rows.map(([z,n])=>`<div class="row spot ${z?'':'loose'}"><span>${esc(zoneName(z))}</span><b>${N(n)} unit</b></div>`).join('')||'<small>Belum ada stok untuk ditempatkan.</small>':`<div class="spot">${esc(v.location||'Belum diatur')}</div>`}
+ <div class="row">${detailed(v)&&v.stock>0?`<button class="soft" data-transfer="${v.id}">${ico('moves')} Pindah</button>`:''}
+ ${v.sf_rev!=null?`<button class="text" data-place-history="${v.id}">Riwayat lokasi</button>`:''}</div></section>`
+}
+function activateLocations(){
+ const project=new URL(window.STOCKFLOW_CONFIG.url).hostname.split('.')[0];
+ sheet('Aktifkan lokasi',`<p>Lokasi rinci belum terhubung ke database tim. Stok dan lokasi lama tetap bisa dilihat.</p>${leader()?`<p>Pengelola proyek cukup menjalankan pembaruan sekali di SQL Editor Supabase untuk proyek StockFlow. Setelah berhasil, perbarui stok.</p>
+ <button id="copyMigration" class="soft wide">Salin SQL lokasi 2.3</button>
+ <a class="text wide" href="https://supabase.com/dashboard/project/${project}/sql/new" target="_blank" rel="noopener noreferrer">Buka SQL Editor ${ico('arrow')}</a>
+ <button class="primary wide" id="recheck">Perbarui stok</button>`:'<p>Hubungi Leader untuk mengaktifkan fitur ini.</p>'}`);
+ if(!leader())return;
+ $('#copyMigration').onclick=async()=>{
+  try{
+   const response=await fetch('./locations-2.3.sql',{cache:'no-store'});
+   const sql=await response.text();
+   if(!response.ok||!sql.startsWith('-- StockFlow 2.3'))throw Error();
+   await navigator.clipboard.writeText(sql);toast('SQL tersalin. Tempel di SQL Editor proyek StockFlow lalu tekan Run.')
+  }catch{toast('Gagal menyalin. Gunakan berkas locations-2.3.sql dari repositori.')}
+ };
+ $('#recheck').onclick=()=>run(async()=>{await load();closeSheet();toast(vs.some(v=>v.sf_rev!=null)?'Lokasi aktif.':'Fitur belum aktif. Periksa kembali pembaruan SQL.')})
+}
+function writeLocation(v,change){
+ run(async()=>{
+  await rpc('sf23_location',{p_variant_id:v.id,p_rev:v.sf_rev,p_change:change});
+  await saved(change.op==='transfer'?'Barang dipindahkan. Total stok tetap.':'Lokasi tersimpan.')
+ })
+}
+function locationEditor(v){
+ if(v.sf_rev==null)return activateLocations();
+ const mode=detailed(v)?'detail':v.location?'simple':'none';
+ sheet('Atur lokasi',placeTitle(v)+`<form id="locForm">
+ <label for="locMode">Cara mencatat lokasi</label>
+ <select id="locMode"><option value="none">Tanpa lokasi</option><option value="simple">Nama tempat saja</option><option value="detail">Jumlah per lokasi</option></select>
+ <div id="simpleZone"><label>Nama tempat<input id="onePlace" list="knownPlaces" maxlength="80" value="${esc(v.location)}" placeholder="Contoh, tumpukan belakang"></label></div>
+ <div id="multiZone"><div id="allocations"></div>
+ <button type="button" id="plusPlace" class="soft wide">${ico('plus')} Tambah lokasi</button>
+ <div class="row tally"><span id="tallyName"></span><b id="tallyQty"></b></div>
+ <small>Sisa stok boleh dibiarkan tanpa lokasi. Total stok tetap sama.</small></div>
+ <p id="modeNote"></p><button class="primary wide">Simpan lokasi</button>${placeHints()}</form>`);
+ const f=$('#locForm'),pickMode=$('#locMode'),list=$('#allocations');
+ const update=()=>{
+  const m=pickMode.value;
+  $('#simpleZone').hidden=m!=='simple';$('#multiZone').hidden=m!=='detail';
+  $('#modeNote').textContent=m==='detail'?'':detailed(v)?'Rincian lama akan diganti. Riwayat tetap tersedia.':m==='none'?'Stok dicatat tanpa nama tempat.':'Nama tempat ini berlaku untuk seluruh varian.';
+  const left=v.stock-[...list.querySelectorAll('[name=units]')].reduce((s,x)=>s+Number(x.value||0),0);
+  $('#tallyName').textContent=left<0?'Melebihi total':looseName;
+  $('#tallyQty').textContent=N(Math.abs(left))+' unit';$('#tallyQty').classList.toggle('red',left<0);
+  list.querySelectorAll('input').forEach(i=>i.disabled=m!=='detail');
+  $('#onePlace').disabled=m!=='simple';$('#plusPlace').disabled=list.children.length>=50
+ };
+ function append(name='',qty=''){
+  const row=document.createElement('div');row.className='assign';
+  row.innerHTML=`<label>Tempat<input name="place" list="knownPlaces" maxlength="80" value="${esc(name)}" placeholder="Rak A1"></label>
+   <label>Unit<input name="units" inputmode="numeric" type="number" min="1" max="999999999999999" value="${esc(qty)}" placeholder="0"></label>
+   <button type="button" class="icon" aria-label="Hapus baris">${ico('close')}</button>`;
+  row.querySelector('button').onclick=()=>{row.remove();update()};
+  list.appendChild(row)
+ }
+ pickMode.value=mode;
+ for(const [z,n] of binRows(v))append(z,n);
+ if(!list.children.length)append(v.stock?v.location:'',v.location&&v.stock?v.stock:'');
+ update();f.oninput=update;pickMode.onchange=update;
+ $('#plusPlace').onclick=()=>{append();update();list.lastElementChild.querySelector('input').focus()};
+ f.onsubmit=e=>{
+  e.preventDefault();const m=pickMode.value,change={op:'set',label:'',bins:null};
+  if(m==='simple'){change.label=$('#onePlace').value.trim();if(!change.label)return toast('Isi nama tempat atau pilih Tanpa lokasi.')}
+  if(m==='detail'){
+   const bins=new Map(),seen=new Set();let total=0;
+   for(const row of list.children){
+    const name=row.querySelector('[name=place]').value.trim(),qty=Number(row.querySelector('[name=units]').value);
+    if(!name&&!qty)continue;
+    if(!name||norm(name)===norm(looseName)||!Number.isSafeInteger(qty)||qty<1)return toast('Isi nama tempat dan jumlah unit yang valid.');
+    if(seen.has(norm(name)))return toast('Gabungkan jumlah untuk nama tempat yang sama.');
+    seen.add(norm(name));bins.set(name,qty);total+=qty
+   }
+   if(total>v.stock)return toast('Jumlah per lokasi melebihi total stok.');
+   change.bins=Object.fromEntries(bins)
+  }
+  writeLocation(v,change)
+ }
+}
+function transferForm(v){
+ const rows=zoneList(v);
+ sheet('Pindah barang',placeTitle(v)+`<form id="transferForm">
+ <label>Dari<select id="srcPlace">${optionsFor(rows)}</select></label>
+ <label>Ke<input list="knownPlaces" id="dstPlace" maxlength="80" required placeholder="Pilih atau ketik tempat baru"></label>
+ <label class="option" id="unassign"><input type="checkbox" id="toLoose">Belum ditempatkan</label>
+ <label>Jumlah unit<input type="number" inputmode="numeric" min="1" id="transferQty" required placeholder="0"></label>
+ <div class="tally" id="projection"></div><button class="primary wide">Simpan perpindahan</button>${placeHints()}</form>`);
+ const source=$('#srcPlace'),dest=$('#dstPlace'),qty=$('#transferQty'),unassign=$('#toLoose'),f=$('#transferForm');
+ const getDest=()=>unassign.checked?'':Object.keys(v.sf_bins).find(z=>norm(z)===norm(dest.value))||dest.value.trim();
+ function update(){
+  const [from,n]=rows[source.selectedIndex];
+  if(!from)unassign.checked=false;
+  $('#unassign').hidden=!from;dest.disabled=unassign.checked;qty.max=n;
+  const to=getDest(),q=Number(qty.value);
+  $('#projection').textContent=(q>0&&q<=n&&to!==from&&(to||unassign.checked))?zoneName(from)+' → '+zoneName(to)+' · '+N(q)+' unit. Sisa di asal '+N(n-q)+' unit.':'Tersedia '+N(n)+' unit di asal. Total stok tetap.'
+ }
+ f.oninput=update;f.onchange=update;update();
+ f.onsubmit=e=>{
+  e.preventDefault();const from=source.value,to=getDest(),q=Number(qty.value);
+  if((!to&&!unassign.checked)||norm(from)===norm(to)||norm(to)===norm(looseName))return toast('Pilih lokasi tujuan yang berbeda.');
+  if(!Number.isSafeInteger(q)||q<=0||q>Number(qty.max))return toast('Cek jumlah di tempat asal.');
+  writeLocation(v,{op:'transfer',from,to,qty:q})
+ }
+}
+function summaryMap(map){
+ return typeof map==='string'?(map||'Tanpa lokasi'):Object.entries(map||{}).map(([z,q])=>z+' ('+N(q)+')').join(', ')||'Semua belum ditempatkan'
+}
+async function locationHistory(v){
+ sheet('Riwayat lokasi',placeTitle(v)+'<div id="placeLog">Memuat…</div>');
+ const el=$('#placeLog');
+ try{
+  const {data,error}=await db.from('sf_location_log').select('*').eq('variant_id',v.id).order('created_at',{ascending:false}).limit(100);
+  if(error)throw error;
+  el.innerHTML=data.map(a=>{
+   const title={set:'Lokasi diperbarui',transfer:'Pindah · '+N(a.qty)+' unit',IN:'Masuk · '+N(a.qty)+' unit',OUT:'Keluar · '+N(a.qty)+' unit',reset:'Cek ulang pembagian stok'}[a.action];
+   const desc=a.action==='transfer'?zoneName(a.src)+' → '+zoneName(a.dst):a.action==='IN'||a.action==='OUT'?zoneName(a.src??a.dst):summaryMap(a.previous)+' → '+summaryMap(a.current_map);
+   return `<div class="line"><b>${title}</b><div>${esc(desc)}</div><small>${join(who(a.actor_id),dt(a.created_at))}</small></div>`
+  }).join('')||empty('Belum ada perubahan lokasi.','pin')
+ }catch{el.textContent='Riwayat belum termuat. Periksa koneksi lalu coba lagi.'}
+}
+function transactionZone(v){
+ if(!detailed(v))return '';
+ const rows=zoneList(v),incoming=ui.kind==='IN';
+ if(incoming&&loose(v)===0)rows.unshift(['',0]);
+ const value=ui.zones[v.id]??(rows.length===1?rows[0][0]:null);
+ const options=rows.map(([z,q])=>`<option value="${esc(z)}" ${z===value?'selected':''}>${esc(zoneName(z))} · ${N(q)} unit</option>`).join('');
+ return `<label>${incoming?'Lokasi tujuan':'Lokasi asal'}<select data-zone="${v.id}"><option disabled ${rows.some(([z])=>z===value)?'':'selected'}>Pilih lokasi</option>${options}</select></label>`
+}
+function prepareItem(id,n){
+ const v=find(id),item={variant_id:id,qty:+n,kind:ui.kind};
+ if(detailed(v)){
+  const sel=$('[data-zone="'+id+'"]');
+  if(sel?.selectedIndex>0){item.zone=sel.value;item.rev=v.sf_rev}
+ }
+ return item
+}
+
 function detail(v){
  sheet('Detail stok',`<div class="who"><small>${esc(v.sku)}</small><h2>${esc(title(v))}</h2>${esc(v.label)}</div>
  <div class="row balance"><strong>${N(v.stock)} unit</strong><b class="${tone(v)}">${status(v)}</b></div>
- ${[['Lokasi',v.location||'Belum diatur'],['Kategori',v.category||'—'],['Stok minimum',N(v.minimum_stock)],['Opname terakhir',dt(v.last_verified_at)]].map(([a,b])=>`<div class="row line"><small>${a}</small><b>${esc(b)}</b></div>`).join('')}
+ ${locationBlock(v)}
+ ${[['Kategori',v.category||'—'],['Stok minimum',N(v.minimum_stock)],['Opname terakhir',dt(v.last_verified_at)]].map(([a,b])=>`<div class="row line"><small>${a}</small><b>${esc(b)}</b></div>`).join('')}
  <div class="pair"><button class="soft" data-in="${v.id}">${ico('IN')} Masuk</button><button class="primary" data-out="${v.id}">${ico('OUT')} Keluar</button></div>
  <button class="text wide" data-count="${v.id}">Hitung stok fisik</button>`)
 }
 function pick(kind){
- sheet(kind==='count'?'Pilih varian':'Tambah ke transaksi',search('Cari produk atau SKU','','lookup')+'<div id="choices"></div>');
+ sheet(kind==='count'?'Pilih varian':'Tambah ke transaksi',search('Cari produk, SKU, atau lokasi','','lookup')+'<div id="choices"></div>');
  const update=()=>{
   const a=filterBy($('#lookup').value);
   $('#choices').innerHTML=a.slice(0,50).map(v=>stockRow(v,kind==='count'?'data-count':'data-pick',kind!=='count'&&v.id in ui.cart?ico('check'):'')).join('')||empty('Varian tidak ditemukan.');
@@ -124,7 +279,7 @@ function movesPage(){
  ${lines.map(([id,q])=>{
   const v=find(id);
   return `<div class="cart"><div class="row"><div class="grow"><b>${esc(v.name)}</b><small>${join(v.label,v.sku)}</small></div><button class="icon" data-remove="${id}" aria-label="Hapus dari transaksi">${ico('close')}</button></div>
-  <div class="row"><small>Stok ${N(v.stock)} unit</small><div class="step"><button data-dec="${id}" aria-label="Kurangi">${ico('minus')}</button><input aria-label="Jumlah ${esc(v.sku)}" type="number" min="1" max="999999999" inputmode="numeric" data-qty="${id}" value="${esc(q)}"><button data-inc="${id}" aria-label="Tambah">${ico('plus')}</button></div></div></div>`
+  <div class="row"><small>Stok ${N(v.stock)} unit</small><div class="step"><button data-dec="${id}" aria-label="Kurangi">${ico('minus')}</button><input aria-label="Jumlah ${esc(v.sku)}" type="number" min="1" max="999999999" inputmode="numeric" data-qty="${id}" value="${esc(q)}"><button data-inc="${id}" aria-label="Tambah">${ico('plus')}</button></div></div>${transactionZone(v)}</div>`
  }).join('')}
  <button class="soft wide" data-picker>${ico('plus')} Pilih barang</button>
  <p class="meta">Pilih beberapa varian untuk transaksi massal.</p>
@@ -161,16 +316,20 @@ function showPending(){
 function review(retry=null){
  const pending=getPending();
  if(!retry&&(pending||sessionStorage.getItem('stockflow_pending_bulk')))return toast('Tinjau transaksi tertunda lebih dulu.');
- const rows=retry?.items||entries().map(([id,n])=>({variant_id:id,qty:+n,kind:ui.kind}));
+ const rows=retry?.items||entries().map(([id,n])=>prepareItem(id,n));
  if(!rows.length||rows.length>100)return toast('Pilih 1 sampai 100 varian.');
  const data=retry||{items:rows,id:crypto.randomUUID(),note:ui.note.trim(),bulk:rows.length>1};
  for(const r of rows){
   const v=find(r.variant_id);
   if(!v||!Number.isSafeInteger(r.qty)||r.qty<=0||r.qty>999999999||!['IN','OUT'].includes(r.kind))return toast('Cek varian dan jumlah unit.');
+  if(!retry&&detailed(v)){
+   if(r.zone===undefined)return toast('Pilih satu lokasi untuk '+v.sku+'.');
+   if(r.kind==='OUT'&&r.qty>(r.zone?(v.sf_bins[r.zone]||0):loose(v)))return toast('Stok '+v.sku+' di '+zoneName(r.zone)+' tidak cukup. Pisahkan transaksi per lokasi.')
+  }
   if(!retry&&r.kind==='OUT'&&r.qty>v.stock)return toast('Stok '+v.sku+' hanya '+N(v.stock)+' unit.')
  }
  sheet(retry?'Transaksi tertunda':'Tinjau transaksi',`<p>${rows[0].kind==='IN'?'Barang masuk':'Barang keluar'} · ${rows.length} SKU</p>
- ${rows.map(r=>{const v=find(r.variant_id);return `<div class="row line"><div class="grow"><b>${esc(v.name)}</b><small>${join(v.label,v.sku)}</small></div><b>${N(r.qty)} unit</b></div>`}).join('')}
+ ${rows.map(r=>{const v=find(r.variant_id);return `<div class="row line"><div class="grow"><b>${esc(v.name)}</b><small>${join(v.label,v.sku,r.zone!==undefined?zoneName(r.zone):'')}</small></div><b>${N(r.qty)} unit</b></div>`}).join('')}
  <p>${esc(data.note)}</p>
  ${data.legacy?'<p>Pastikan transaksi lama ini milik akun kamu sebelum mencoba lagi.</p>':''}
  ${retry?'<p>Kirim ulang memakai ID yang sama untuk mencegah pencatatan ganda.</p>':''}
@@ -180,7 +339,8 @@ function review(retry=null){
   if(before&&before.id!==data.id)throw Error('Masih ada transaksi lain yang tertunda.');
   if(!retry)localStorage.setItem(id,JSON.stringify(data));
   try{
-   if(data.bulk)await rpc('bulk_move_stock',{p_items:rows,p_request_id:data.id,p_note:data.note});
+   if(rows.some(x=>x.zone!==undefined))await rpc('sf23_stock',{p_items:rows,p_request_id:data.id,p_note:data.note});
+   else if(data.bulk)await rpc('bulk_move_stock',{p_items:rows,p_request_id:data.id,p_note:data.note});
    else await rpc('move_stock',{p_variant_id:r.variant_id,p_kind:r.kind,p_qty:r.qty,p_note:data.note,p_request_id:data.id});
   }catch(e){
    if(e.code==='P0001'||e.code==='23514'){
@@ -190,7 +350,7 @@ function review(retry=null){
    showPending();closeSheet();throw Error('Status transaksi belum pasti. Tinjau transaksi tertunda.')
   }
   if(data.legacy)sessionStorage.removeItem('stockflow_pending_bulk');else localStorage.removeItem(id);
-  ui.cart={};ui.note='';showPending();go('history');await saved('Transaksi tersimpan.')
+  ui.cart={};ui.zones={};ui.note='';showPending();go('history');await saved('Transaksi tersimpan.')
  })
 }
 const states={pending:'Menunggu',approved:'Disetujui',rejected:'Ditolak',stale:'Hitung ulang'};
@@ -218,7 +378,8 @@ function countForm(v){
 }
 function decide(id,yes){
  const c=counts.find(c=>c.id===id),v=find(c.variant_id);
- sheet(yes?'Setujui opname?':'Tolak opname?',`<b>${join(v.name,v.label,v.sku)}</b><p>${yes?'Stok tercatat akan berubah dari '+N(c.snapshot_qty)+' ke '+N(c.counted_qty)+' unit.':'Stok tercatat tetap sama.'}</p><div class="pair"><button class="soft" data-close>Batal</button><button class="primary" id="decide">${yes?'Setujui':'Tolak'}</button></div>`);
+ const reset=yes&&detailed(v)&&Number(c.counted_qty)<v.stock-loose(v);
+ sheet(yes?'Setujui opname?':'Tolak opname?',`<b>${join(v.name,v.label,v.sku)}</b><p>${yes?'Stok tercatat akan berubah dari '+N(c.snapshot_qty)+' ke '+N(c.counted_qty)+' unit.':'Stok tercatat tetap sama.'}</p>${reset?'<p class="amber">Hasil hitung lebih kecil dari jumlah yang sudah ditempatkan. Semua unit akan ditandai belum ditempatkan. Rincian sebelumnya tersimpan di riwayat lokasi.</p>':''}<div class="pair"><button class="soft" data-close>Batal</button><button class="primary" id="decide">${yes?'Setujui':'Tolak'}</button></div>`);
  $('#decide').onclick=()=>run(async()=>{
   const res=await rpc('review_count',{p_count_id:id,p_approve:yes});
   ui.countFilter='done';await saved(res==='stale'?'Stok berubah. Hitung ulang barang ini.':'Opname '+states[res].toLowerCase()+'.')
@@ -242,7 +403,7 @@ function variantForm(id=''){
  <label>Nama varian atau warna<input name="labels" required placeholder="Biru, Putih"></label>
  <label>Ukuran atau model <small>Opsional</small><input name="size" placeholder="3L, 5L"></label>
  <p class="meta">Pisahkan dengan koma untuk membuat kombinasi.</p>
- <div class="pair"><label>Lokasi rak<input maxlength="80" name="loc" placeholder="A-01"></label><label>Stok minimum<input name="min" type="number" inputmode="numeric" required min="0" max="999999999" value="5"></label></div>
+ <div class="pair"><label>Lokasi awal (opsional)<input maxlength="80" name="loc" placeholder="A-01"></label><label>Stok minimum<input name="min" type="number" inputmode="numeric" required min="0" max="999999999" value="5"></label></div>
  <div id="combos"></div><button class="primary wide">Simpan varian</button></form>`);
  const form=$('#variant'),parts=s=>[...new Set(s.split(',').map(t=>t.trim()).filter(Boolean))];
  function preview(){
@@ -307,7 +468,7 @@ function csv(name,rows){
  const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download=name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
 }
-function exportStock(){csv('StockFlow-'+new Date().toISOString().slice(0,10),[['SKU','Produk','Varian','Kategori','Lokasi','Stok','Minimum','Terakhir dicek'],...vs.map(v=>[v.sku,v.name,v.label,v.category,v.location,v.stock,v.minimum_stock,v.last_verified_at])])}
+function exportStock(){csv('StockFlow-'+new Date().toISOString().slice(0,10),[['SKU','Produk','Varian','Kategori','Lokasi','Stok','Minimum','Terakhir dicek'],...vs.map(v=>[v.sku,v.name,v.label,v.category,detailed(v)?zoneList(v).map(([z,q])=>zoneName(z)+' ('+q+')').join(' / '):v.location,v.stock,v.minimum_stock,v.last_verified_at])])}
 function render(){
  document.querySelector("#content").classList.toggle('dashboard',ui.page==='home');
  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',ui.page===b.dataset.go?'page':'false'));
@@ -321,6 +482,7 @@ $('#content').oninput=e=>{
  const t=e.target;
  if(t.id==='query'){ui.q=t.value;ui.limit=40;$('#results').innerHTML=results()}
  if(t.id==='note')ui.note=t.value;
+ if(t.dataset.zone)ui.zones[t.dataset.zone]=t.value;
  if(t.dataset.qty)ui.cart[t.dataset.qty]=t.value
 };
 document.addEventListener('click',e=>{
@@ -339,16 +501,19 @@ document.addEventListener('click',e=>{
  case 'stock':go('box');ui.filter=v;render();break;
  case 'filter':ui.filter=v;ui.limit=40;render();break;
  case 'more':ui.limit+=40;$('#results').innerHTML=results();break;
+ case 'locate':locationEditor(find(v));break;
+ case 'transfer':transferForm(find(v));break;
+ case 'placeHistory':locationHistory(find(v));break;
  case 'detail':detail(find(v));break;
  case 'in':case 'out':{
   const dest=k.toUpperCase();
   if(entries().length&&ui.kind!==dest)return toast('Selesaikan transaksi sebelumnya di menu Transaksi.');
   ui.kind=dest;go('moves');addCart(v);break}
- case 'kind':ui.kind=v;render();break;
+ case 'kind':if(ui.kind!==v)ui.zones={};ui.kind=v;render();break;
  case 'paste':pasteList();break;
  case 'picker':pick('moves');break;
  case 'pick':addCart(v);break;
- case 'remove':delete ui.cart[v];render();break;
+ case 'remove':delete ui.zones[v];delete ui.cart[v];render();break;
  case 'dec':case 'inc':ui.cart[v]=Math.min(999999999,Math.max(1,(Number(ui.cart[v])||0)+(k==='inc'?1:-1)));render();break;
  case 'retry':review(getPending());break;
  case 'legacy':{try{const a=JSON.parse(sessionStorage.getItem('stockflow_pending_bulk'));review({items:a.p_items,bulk:true,legacy:true,note:a.p_note,id:a.p_request_id})}catch{toast('Cek riwayat batch lama.')}break}
@@ -391,7 +556,7 @@ async function load(auto=false){
   if(n!==request)return;
   for(const result of [m,c,t])if(result.error)throw result.error;
   products=p.sort((a,b)=>a.name.localeCompare(b.name,'id'));const map=new Map(p.map(a=>[a.id,a]));
-  vs=v.map(a=>{const product=map.get(a.product_id);return {...a,name:product?.name||'Produk',category:product?.category||'',index:[a.sku,a.label,a.location,product?.name,product?.category].join(' ')}});
+  vs=v.map(a=>{const product=map.get(a.product_id);return {...a,name:product?.name||'Produk',category:product?.category||'',index:[a.sku,a.label,places(a),product?.name,product?.category].join(' ')}});
   byId=new Map(vs.map(a=>[a.id,a]));moves=m.data;counts=pending.sort((a,b)=>b.counted_at.localeCompare(a.counted_at)).concat(c.data);names=new Map(t.data.map(a=>[a.user_id,a.display_name]));
   stamp=new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB';
   $('#network').hidden=true;
