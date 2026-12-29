@@ -399,3 +399,78 @@ dialog[open]{animation:rise .2s}
 .bars25 small{white-space:nowrap}
 .focus25 .amber{margin-left:5px}
 @supports not (inset:0){.reportHead .grow,.stats25 .row b{margin-left:9px}.sku24 svg,.jump25 svg{flex-shrink:0}}
+
+/* StockFlow 2.6 */
+.tools26,.rate26{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
+.tools26 button{background:var(--paper);border:1px solid var(--line);border-radius:14px;gap:7px}
+.tools26 button[aria-pressed=true]{background:var(--pale);border-color:var(--brand)}
+.tools26 svg{width:18px;height:18px}
+.groups26 details+details{margin-top:10px}
+.groups26 summary{list-style:none;cursor:pointer}
+.groups26 summary::-webkit-details-marker{display:none}
+.groups26 summary>svg{color:var(--muted);width:17px}
+.groups26 details[open] summary{background:var(--pale)}
+.groups26 details[open] summary>svg{transform:rotate(90deg)}
+.groups26 button .tile{display:none}
+.groups26 button{padding-left:22px}
+.reportHead{gap:7px}
+.reportHead .share26,#send26,#wa26{background:var(--mint);color:var(--green);box-shadow:none}
+#send26,#wa26{background:#09785d;color:#fff}
+.rate26{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:14px}
+.rate26 button{border-radius:16px;background:var(--tint);font-size:12px;padding:14px 2px;line-height:1.4;border:2px solid transparent}
+.rate26 button[aria-pressed=true]{border-color:currentColor}
+.rate26 b{display:block;font-size:24px;letter-spacing:-.03em}
+.rate26 em{font-size:11px;letter-spacing:0}
+.bar26{display:block;height:4px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:9px;max-width:310px}
+.bar26 i{display:block;height:100%;background:var(--brand);border-radius:4px}
+.request26{display:flex;align-items:center;text-align:left;margin:0 0 12px;font-size:14px}
+.request26 span+span{font-weight:400;font-size:13px}
+.request26 svg:last-child{width:16px}
+.note26{margin:10px 0}
+.order26{background:var(--soft);padding:14px;border-radius:18px;margin:6px 0 12px}
+.order26 h2{font-size:21px;margin-top:3px}
+.controls26{margin:14px 0 8px}
+.controls26 button{padding:9px 6px;font-size:13px;gap:5px}
+.controls26 svg{width:17px}
+#lines26 .row,#pick26 .row{gap:8px}
+#lines26 .icon{width:36px;height:40px;background:var(--soft);color:var(--red)}
+[data-units],[data-copies]{width:78px;min-height:44px;text-align:center;padding:7px;background:var(--soft);font-weight:700}
+[data-units]:invalid,[data-copies]:invalid{border-color:var(--red)}
+#message26{background:var(--soft);font-size:14px;line-height:1.6;height:31vh}
+#pick26 label{display:flex;gap:10px;align-items:center;margin:0;cursor:pointer}
+#pick26 input[type=checkbox]{width:21px;height:21px;min-height:0;margin:0;accent-color:var(--brand);flex-shrink:0}
+#pick26 input:disabled{opacity:.4}
+#paperType26{max-width:146px;font-size:14px;min-height:44px;padding:6px}
+.sticky26{position:sticky;top:60px;z-index:2;background:var(--paper);padding:10px 0 0}
+#body .sticky26 .search{position:static;margin:10px 0 0}
+.sticky26 button{margin:0}
+#previewList26{background:var(--soft);padding:14px;border-radius:18px}
+#previewList26 small{text-align:center;font-weight:700}
+.sticker26{color:black;background:white;text-align:center;font:15px/1.2 Arial,sans-serif;padding:10px 3px;width:100%;max-width:340px;margin:5px auto 16px;break-inside:avoid}
+.sticker26 b,.sticker26 span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;padding:0 5%}
+.sticker26 img{display:block;width:100%;height:auto;margin:4px auto 0}
+#paper26{display:none}
+@media(max-width:540px){.sticky26{top:65px}}
+@media(max-width:370px){
+ .reportHead .text{font-size:12px;padding:0 7px;gap:4px}
+ .reportHead .grow{font-size:23px}
+ .rate26{gap:5px}.rate26 button{font-size:11px}
+ .rate26 em{font-size:10px}
+ .sku24 small{font-size:12px}
+ .controls26 button{font-size:12px}
+ .order26{padding:10px;gap:6px}
+ #send26{padding:9px;font-size:13px}
+ .request26{font-size:13px;padding:12px 10px}
+}
+@media print{
+ html.printing26,html.printing26 body{display:block!important;background:#fff!important;color:#000!important;color-scheme:light;overflow:visible!important;margin:0!important;padding:0!important;height:auto!important;min-height:0!important}
+ .printing26 body>*:not(#paper26){display:none!important}
+ .printing26 dialog::backdrop{display:none!important;background:none!important;backdrop-filter:none}
+ .printing26 #paper26{display:block!important}
+ #paper26>div+div{page-break-before:always;break-before:page}
+ #paper26>div{font-size:0;line-height:0}
+ #paper26 .sticker26{vertical-align:top;display:inline-block;margin:0;width:33.3%;height:34mm;padding:2mm 1mm;font-size:9pt;line-height:1.15;overflow:hidden;border:.15mm dashed #bbb}
+ #paper26 .sticker26 img{width:100%;height:20mm;margin:1mm auto 0}
+ #paper26.roll .sticker26{width:100%;height:29.5mm;border:0;font-size:8pt;padding:1.5mm 1mm}
+ #paper26.roll img{height:17mm}
+}

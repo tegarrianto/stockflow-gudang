@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+ share:'M18 2a3 3 0 1 0 .001 6A3 3 0 0 0 18 2M18 16a3 3 0 1 0 .001 6A3 3 0 0 0 18 16M5 9a3 3 0 1 0 .001 6A3 3 0 0 0 5 9M8 11l7-4M8 13l7 4',
  graph:'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
  supply:'M3 12v8h18v-8M3 12h5l2 3h4l2-3h5M12 2v8M8 6l4 4 4-4',
  bell:'M18 9a6 6 0 0 0-12 0c0 5-2 6-3 8h18c-1-2-3-3-3-8M10 20a2.4 2.4 0 0 0 4 0M12 2v1',
@@ -60,7 +61,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.5</small></div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.6</small></div>
  ${menu(dark?'sun':'moon',dark?'Gunakan tema terang':'Gunakan tema gelap','data-theme-switch')}
  ${menu('graph','Laporan stok dan tim','data-report="balance"')}
  ${menu('down','Ekspor stok CSV','data-export')}
@@ -201,7 +202,7 @@ async function scan24(){
 }
 
 function catalog(){
- return head('Produk',leader()?`<button class="primary small" data-add>${ico('plus')} Tambah</button>`:'')+'<div class="catalogSearch">'+search('Cari nama, varian, SKU, atau rak',ui.q)+'<button aria-label="Pindai barcode" class="icon" data-scan>'+ico('scan')+'</button></div>'+tabs('filter',(ui.filter==='Perhatian'?['Semua','Perhatian','Menipis','Habis']:['Semua','Menipis','Habis','Tersedia']).map(x=>[x,x]),ui.filter)+'<div id="results">'+results()+'</div>'
+ return head('Produk',leader()?`<button class="primary small" data-add>${ico('plus')} Tambah</button>`:'')+'<div class="catalogSearch">'+search('Cari nama, varian, SKU, atau rak',ui.q)+'<button aria-label="Pindai barcode" class="icon" data-scan>'+ico('scan')+'</button></div>'+tabs('filter',(ui.filter==='Perhatian'?['Semua','Perhatian','Menipis','Habis']:['Semua','Menipis','Habis','Tersedia']).map(x=>[x,x]),ui.filter)+`<div class="tools26"><button class="text" data-grouped aria-pressed="${!!ui.grouped}">${ico(ui.grouped?'check':'batch')} Grup produk</button><button class="text" data-labels>${ico('print')} Cetak label</button></div>`+'<div id="results">'+results()+'</div>'
 }
 function results(){
  let a;
@@ -209,7 +210,8 @@ function results(){
   a=moves.filter(m=>(ui.filter==='Semua'||typeName[m.kind]===ui.filter)&&matches([find(m.variant_id)?.index,m.note,who(m.actor_id)].join(' '),ui.q));
   return `<p class="meta">${a.length} hasil dari ${moves.length} mutasi terakhir</p><div class="list">${activity(a.slice(0,ui.limit),true)}</div>`+more(a)
  }
- a=filterBy(ui.q).filter(v=>ui.filter==='Semua'||status(v)===ui.filter||(ui.filter==='Perhatian'&&status(v)!=='Tersedia'));
+ a=catalogRows26();
+ if(ui.grouped)return groups26(a);
  return `<div class="row sku24"><small>${N(a.length)} SKU · ${N(a.reduce((s,v)=>s+Number(v.stock),0))} unit</small>${leader()?`<button class="text" data-archives>${ico('archive')} Arsip</button>`:''}</div><div class="list">${a.slice(0,ui.limit).map(v=>stockRow(v)).join('')||empty('Tidak ada varian yang cocok.')}</div>`+more(a);
 }
 const more=a=>a.length>ui.limit?'<button class="soft wide" data-more>Tampilkan lagi</button>':'';
@@ -699,7 +701,7 @@ const day25=d=>new Date(d+'T00:00:00Z');
 const format25=(d,monthly)=>day25(d).toLocaleDateString('id-ID',{day:monthly?undefined:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
 const current25=r=>r.monthly?wib25().slice(0,7)===r.day.slice(0,7):wib25()===r.day;
 function newReport25(view){
- return {view,day:wib25(),monthly:false,horizon:14,slot:null,query:'',cap:35,data:null,error:false,loading:false,seq:0}
+ return {view,day:wib25(),monthly:false,horizon:14,fast:30,rate:'all',slot:null,query:'',cap:35,data:null,error:false,loading:false,seq:0}
 }
 // Read only the columns needed for each view. Paginate by primary key, not by
 // offset or the last 200 mutations on the history screen.
@@ -758,7 +760,7 @@ async function readReport25(r,seq){
    })
   ]);
   let changed=false;
-  if(view==='supply'){
+  if(view==='supply'||view==='speed'){
    await walk('stock_movements','id,variant_id,delta',q=>q.gte('created_at',usageStart).lt('created_at',midnight(shift25({day:today,monthly:false},1))).eq('kind','OUT'),m=>{
     const a=variants25.get(m.variant_id);if(!a){changed=true;return}a.used+=Math.abs(m.delta)
    })
@@ -830,11 +832,11 @@ function period25(r){
 }
 function reportPage25(){
  const r=ui.report,d=r.data;
- return `<div class="row reportHead"><button class="icon" data-go="home" aria-label="Kembali ke beranda">${ico('right')}</button><h1 class="grow">Laporan</h1><button class="text" data-download-report ${d?'':'disabled'}>${ico('down')} CSV</button></div>`+
- tabs('report-tab',[['balance','Stok'],['team','Aktivitas tim'],['supply','Restock']],r.view)+
- (r.view==='supply'?`<div class="row rangePlan"><b>Siapkan stok untuk</b><select aria-label="Cakupan restock" id="horizon25">${[7,14,30].map(n=>`<option value="${n}" ${n===r.horizon?'selected':''}>${n} hari</option>`).join('')}</select></div>`:period25(r))+
+ return `<div class="row reportHead"><button class="icon" data-go="home" aria-label="Kembali ke beranda">${ico('right')}</button><h1 class="grow">Laporan</h1><button class="text share26" aria-label="Bagikan lewat WhatsApp" data-share-report ${d?'':'disabled'}>${ico('share')} WA</button><button class="text" data-download-report ${d?'':'disabled'}>${ico('down')} CSV</button></div>`+
+ tabs('report-tab',[['balance','Stok'],['team','Tim'],['supply','Restock'],['speed','Laju']],r.view)+
+ (r.view==='supply'?`<div class="row rangePlan"><b>Siapkan stok untuk</b><select aria-label="Cakupan restock" id="horizon25">${[7,14,30].map(n=>`<option value="${n}" ${n===r.horizon?'selected':''}>${n} hari</option>`).join('')}</select></div>`:r.view==='speed'?'':period25(r))+
  (r.error?'<div class="panel"><p>Laporan belum termuat. Periksa koneksi dan coba lagi.</p><button class="soft wide" data-reload-report>Muat ulang</button></div>':!d?empty('Memuat laporan…','refresh'):
- (r.view==='balance'?balance25(r):r.view==='team'?team25(r):supply25(r))+
+ (r.view==='balance'?balance25(r):r.view==='team'?team25(r):r.view==='speed'?speed26(r):supply25(r))+
  `<p class="foot25">Data per ${dt(d.as_of)} · <button class="text" data-reload-report>Perbarui</button></p>`)
 }
 function totals25(items){
@@ -885,13 +887,14 @@ function suggested25(r){
 }
 function supply25(r){
  const rows=suggested25(r),n=rows.filter(a=>a.need).length;
- return `<section class="plan25"><small>Usulan restock · ${N(n)} SKU</small><strong>${N(rows.reduce((s,x)=>s+x.need,0))} <em>unit</em></strong><p>Target = stok minimum + pemakaian ${r.horizon} hari. Estimasi dari barang keluar 30 hari terakhir termasuk hari ini, dibulatkan ke atas.</p></section>
+ return `<button class="prompt wide request26" data-order>${ico("count")}<span class="grow">Pengajuan ke admin</span><span>${draft26().size} SKU</span>${ico("right")}</button><section class="plan25"><small>Usulan restock · ${N(n)} SKU</small><strong>${N(rows.reduce((s,x)=>s+x.need,0))} <em>unit</em></strong><p>Target = stok minimum + pemakaian ${r.horizon} hari. Estimasi dari barang keluar 30 hari terakhir termasuk hari ini, dibulatkan ke atas.</p></section>
  <p class="explain25">Tanpa riwayat keluar, saran hanya mengacu ke stok minimum. Stok tidak berubah otomatis.</p>${reportList25(r)}`
 }
 function reportList25(r){
  return search('Cari produk, varian, atau SKU',r.query,'query25')+`<div id="list25">${reportRows25(r)}</div>`
 }
 function reportRows25(r){
+ if(r.view==='speed')return rateRows26(r);
  const plan=r.view==='supply';
  const rows=(plan?suggested25(r):r.data.items.slice().sort((a,b)=>b.outgoing-a.outgoing||b.events-a.events)).filter(x=>matches([x.sku,x.name,x.label].join(' '),r.query));
  return `<div class="list">${rows.slice(0,r.cap).map(a=>`<button class="item" data-sku-report="${a.id}"><span class="grow"><b>${esc(a.name)}</b><small>${join(a.label,a.sku,a.archived?'Arsip':'')}</small>
@@ -905,12 +908,14 @@ function skuReport25(id){
  [['Saldo awal',a.start_qty],['Stok awal dicatat',a.initial],['Masuk',a.incoming],['Keluar',a.outgoing],['Koreksi',signed(a.correction)],['Saldo akhir',a.end_qty]];
  sheet(plan?'Saran restock':'Rincian stok',`<div class="who"><b>${esc(a.name)}</b><small>${join(a.label,a.sku)}</small></div>
  ${rows.map(([k,n])=>`<div class="row line"><span>${k}</span><b>${typeof n==='string'?n:N(n)} unit</b></div>`).join('')}
+ ${plan?`<button class="primary wide" data-request="${a.id}">${ico('count')} ${draft26().has(a.id)?'Lihat pengajuan':'Tambah ke pengajuan'}</button>`:''}
  ${plan&&!a.need?'<p>Stok mencapai target. Cek batas minimum dan pemakaian sebelum memesan.</p>':''}
  ${find(id)&&!find(id).archived_at?`<button class="soft wide" data-detail="${id}">Lihat produk ${ico('right')}</button>`:''}`)
 }
 function download25(r){
  if(!r?.data)return;
  const d=r.data,tag=r.day.slice(0,r.monthly?7:10);
+ if(r.view==='speed')return speedCSV26(r);
  if(r.view==='supply')return csv('Restock-'+d.today+'-'+r.horizon+'hari',[['Per WIB','SKU','Produk','Varian','Stok','Minimum','Keluar 30 hari','Cakupan hari','Target','Saran unit'],...suggested25(r).map(a=>[dt(d.as_of),a.sku,a.name,a.label,a.stock,a.minimum,a.used,r.horizon,a.target,a.need])]);
  if(r.view==='team')return csv('Tim-'+tag,[['Periode WIB','Anggota','Mutasi masuk','Unit masuk','Mutasi keluar','Unit keluar','Hitung','Tinjau','Pindah','Atur lokasi','Terakhir WIB'],...d.team.map(a=>[tag,a.name,a.receipts,a.incoming,a.issues,a.outgoing,a.counts,a.reviews,a.transfers,a.placements,a.last_at?dt(a.last_at):''])]);
  const fields=['start_qty','initial','incoming','outgoing','correction','end_qty','events'],t=totals25(d.items);
@@ -919,6 +924,7 @@ function download25(r){
 $('#content').addEventListener('change',e=>{
  if(ui.page!=='report')return;
  const t=e.target,r=ui.report;
+ if(t.id==='fast26'){r.fast=Number(t.value);r.cap=35;render()}
  if(t.id==='granularity'){
   r.monthly=t.value==='month';changeDate25(!r.monthly&&currentMonth25(r)?wib25():r.day)
  }
@@ -929,6 +935,289 @@ const currentMonth25=r=>r.day.slice(0,7)===wib25().slice(0,7);
 function reportTab25(view){
  const r=ui.report;r.view=view;r.query='';r.cap=35;
  fetch25()
+}
+
+// 2.6 · Keep grouped totals scoped to the current catalog search and stock filter.
+function catalogRows26(){
+ return filterBy(ui.q).filter(v=>ui.filter==='Semua'||status(v)===ui.filter||(ui.filter==='Perhatian'&&status(v)!=='Tersedia'))
+}
+function groups26(rows){
+ const groups=new Map();
+ for(const v of rows){
+  if(!groups.has(v.product_id))groups.set(v.product_id,[]);
+  groups.get(v.product_id).push(v)
+ }
+ const list=[...groups.values()].sort((a,b)=>a[0].name.localeCompare(b[0].name,'id'));
+ const units=a=>N(a.reduce((s,v)=>s+Number(v.stock),0));
+ return `<div class="row sku24"><small>${N(list.length)} produk · ${N(rows.length)} SKU · ${units(rows)} unit</small>${leader()?`<button class="text" data-archives>${ico('archive')} Arsip</button>`:''}</div>
+ ${ui.q||ui.filter!=='Semua'?'<small class="note26">Total hanya mencakup varian yang sesuai filter.</small>':''}
+ <div class="groups26">${list.slice(0,ui.limit).map(a=>{
+  const v=a[0],low=a.filter(x=>status(x)!=='Tersedia').length;
+  return `<details class="list" data-family="${esc(v.product_id)}"><summary class="item"><span class="tile blue">${ico('batch')}</span><span class="grow"><b>${esc(v.name)}</b><small>${a.length} varian${low?` · <span class="amber">${low} perlu dicek</span>`:''}</small></span><b>${units(a)} <em>unit</em></b>${ico('right')}</summary><div></div></details>`
+ }).join('')||empty('Tidak ada produk yang cocok.')}</div>`+more(list)
+}
+$('#content').addEventListener('toggle',e=>{
+ const el=e.target;
+ if(!el.open||!el.dataset.family)return;
+ el.lastElementChild.innerHTML=catalogRows26().filter(v=>v.product_id===el.dataset.family).map(v=>stockRow({...v,name:v.label,label:''})).join('')
+},true);
+function refreshGroups26(){
+ const opened=[...document.querySelectorAll('[data-family][open]')].map(e=>e.dataset.family);
+ $('#results').innerHTML=results();
+ for(const g of document.querySelectorAll('[data-family]'))if(opened.includes(g.dataset.family))g.open=true
+}
+// The velocity and supply reports use the same 30 WIB calendar days of OUT events.
+const rates26={fast:'Fast moving',slow:'Slow moving',idle:'Belum keluar'};
+const rate26=(a,r)=>!a.used?'idle':a.used>=r.fast?'fast':'slow';
+const rateList26=r=>r.data.items.filter(a=>!a.archived&&(r.rate==='all'||rate26(a,r)===r.rate)&&matches([a.name,a.label,a.sku].join(' '),r.query)).sort((a,b)=>b.used-a.used||a.sku.localeCompare(b.sku));
+function speed26(r){
+ const rows=r.data.items.filter(a=>!a.archived);
+ return `<div class="row rangePlan"><b>Fast mulai dari</b><select aria-label="Ambang fast moving" id="fast26">${[10,30,60,100].map(n=>`<option value="${n}" ${r.fast===n?'selected':''}>${n} unit</option>`).join('')}</select></div>
+ <div class="rate26">${Object.entries(rates26).map(([k,name],i)=>`<button data-rate="${k}" class="${['green','amber','violet'][i]}" aria-pressed="${r.rate===k}"><b>${N(rows.filter(a=>rate26(a,r)===k).length)} <em>SKU</em></b>${name}</button>`).join('')}</div>
+ <p class="explain25">Unit keluar selama 30 hari sampai ${esc(format25(r.data.today,false))} WIB. Slow moving berarti 1–${r.fast-1} unit. Produk baru bisa terlihat lambat karena riwayatnya masih pendek.</p>
+ <div class="row"><h2>${rates26[r.rate]||'Semua SKU aktif'}</h2><button class="text" data-rate="all" ${r.rate==='all'?'disabled':''}>Lihat semua</button></div>
+ ${reportList25(r)}`
+}
+function rateRows26(r){
+ const list=rateList26(r),top=list[0]?.used||1;
+ return `<div class="list">${list.slice(0,r.cap).map(a=>{
+  const rate=rate26(a,r);
+  return `<button class="item" data-speed-detail="${a.id}"><span class="grow"><b>${esc(a.name)}</b><small>${join(a.label,a.sku)}</small><small>Stok ${N(a.stock)} unit</small><span class="bar26"><i style="width:${100*a.used/top}%"></i></span></span>
+  <span class="end"><b>${N(a.used)} <em>keluar</em></b><small class="${{fast:'green',slow:'amber',idle:'violet'}[rate]}">${rates26[rate]}</small></span></button>`
+ }).join('')||empty('Tidak ada SKU yang cocok.')}</div>`+(list.length>r.cap?'<button class="soft wide" data-more-report>Tampilkan lagi</button>':'')
+}
+function speedCSV26(r){
+ csv('Laju-'+r.data.today,[['Per WIB','SKU','Produk','Varian','Stok','Keluar 30 hari','Ambang fast','Laju'],...rateList26(r).map(a=>[dt(r.data.as_of),a.sku,a.name,a.label,a.stock,a.used,r.fast,rates26[rate26(a,r)]])])
+}
+// Only SKU IDs and requested quantities are stored on this device. No stock mutations.
+const qtyOK26=n=>Number.isSafeInteger(n)&&n>0&&n<=999999999;
+const key26=()=>pref25().replace('sf25-alerts-','sf26-order-');
+function draft26(){
+ if(!ui.order26){
+  ui.order26=new Map();
+  try{
+   const data=JSON.parse(localStorage.getItem(key26())||'[]');
+   for(const [id,n] of data)if(typeof id==='string'&&qtyOK26(n))ui.order26.set(id,n)
+  }catch{ui.temp26=true}
+ }
+ return ui.order26
+}
+function save26(){
+ const draft=draft26();
+ try{
+  if(draft.size)localStorage.setItem(key26(),JSON.stringify([...draft]));else localStorage.removeItem(key26());
+  ui.temp26=false
+ }catch{ui.temp26=true}
+ if($('.request26 span+span'))$('.request26 span+span').textContent=N(draft.size)+' SKU'
+}
+function addOrder26(id){
+ const r=ui.report,draft=draft26();
+ if(!draft.has(id)){
+  const n=suggested25(r).find(x=>x.id===id)?.need||1;
+  draft.set(id,n);save26()
+ }
+ order26(id)
+}
+const name26=a=>[a.name,a.label].filter(Boolean).join(' · ');
+function order26(focus){
+ const r=ui.report,items=r.data.items.filter(x=>!x.archived),map=new Map(items.map(a=>[a.id,a])),draft=draft26(),suggest=suggested25(r).filter(a=>a.need);
+ const pending=suggest.filter(a=>!draft.has(a.id));
+ sheet('Pengajuan restock',`<div class="row order26"><div><small>${N(draft.size)} SKU · draf</small><h2 id="sum26"></h2></div><button class="primary small" id="send26">${ico('share')} WhatsApp</button></div>
+ <small class="note26" id="local26"></small>
+ <div class="pair controls26"><button class="soft" id="suggest26" ${pending.length?'':'disabled'}>${ico('batch')} Tambah saran (${pending.length})</button><button class="soft" id="add26">${ico('plus')} Pilih SKU</button></div>
+ <small>Tambah saran untuk ${r.horizon} hari. Jumlah yang sudah kamu isi tetap dipakai.</small>
+ <div id="lines26">${[...draft].map(([id,n])=>{
+  const a=map.get(id);
+  return `<div class="row line"><div class="grow">${a?`<b>${esc(a.name)}</b><small>${join(a.label,a.sku)}</small><small>Stok ${N(a.stock)} · Min. ${N(a.minimum)}</small>`:'<b class="red">SKU tidak aktif</b><small>Hapus sebelum dibagikan.</small>'}</div>
+  ${a?`<input aria-label="Ajukan ${esc(a.sku)}" type="number" min="1" max="999999999" inputmode="numeric" data-units="${esc(id)}" value="${n}">`:''}
+  <button class="icon" aria-label="Hapus dari daftar" data-drop="${esc(id)}">${ico('close')}</button></div>`
+ }).join('')||empty('Pilih SKU atau tambahkan saran restock.','count')}</div>
+ ${draft.size?'<div class="row"><button id="clear26" class="text red">Kosongkan draf</button><button class="text" id="csv26">Unduh CSV</button></div>':''}`);
+ const values=()=>[...draft].map(([id,n])=>({...map.get(id),n}));
+ const total=()=>[...draft.values()].reduce((s,v)=>s+v,0);
+ function update(){
+  const invalid=$('#lines26 input:invalid')||$('#lines26 .red');
+  $('#sum26').textContent=invalid?'Cek jumlah dan SKU':N(total())+' unit';
+  $('#local26').textContent=(ui.temp26?'Penyimpanan diblokir. Draf hanya ada selama sesi ini.':'Draf tersimpan di perangkat ini untuk akunmu.')+' Stok tidak berubah.';
+  $('#send26').disabled=!!invalid||!draft.size;
+  if($('#csv26'))$('#csv26').disabled=!!invalid
+ }
+ $('#lines26').oninput=e=>{
+  const t=e.target,n=t.valueAsNumber;
+  if(qtyOK26(n)){draft.set(t.dataset.units,n);save26()}
+  update()
+ };
+ for(const input of document.querySelectorAll('[data-units]')){
+  input.required=true;
+  input.onblur=()=>{if(!input.validity.valid){input.value=draft.get(input.dataset.units);update();toast('Masukkan jumlah bulat minimal 1. Jumlah sebelumnya dipertahankan.')}}
+ }
+ for(const b of document.querySelectorAll('[data-drop]'))b.onclick=()=>{draft.delete(b.dataset.drop);save26();order26()};
+ $('#add26').onclick=()=>{
+  sheet('Pilih SKU',`<button class="text" data-order>‹ Kembali ke pengajuan</button>${search('Cari produk, varian, atau SKU','','choose26')}<div id="matches26"></div>`);
+  const show=()=>{
+   const list=items.filter(a=>!draft.has(a.id)&&matches(name26(a)+' '+a.sku,$('#choose26').value));
+   $('#matches26').innerHTML=list.slice(0,60).map(a=>`<button class="item" data-request="${a.id}"><span class="grow"><b>${esc(a.name)}</b><small>${join(a.label,a.sku)}</small><small>Stok ${N(a.stock)} unit</small></span>${ico('plus')}</button>`).join('')+(list.length>60?'<small>Ketik lebih spesifik untuk melihat SKU lainnya.</small>':'')||empty('Tidak ada SKU lain yang cocok.')
+  };$('#choose26').oninput=show;show()
+ };
+ $('#suggest26').onclick=()=>{for(const a of pending)draft.set(a.id,a.need);save26();order26()};
+ if($('#clear26'))$('#clear26').onclick=()=>{
+  sheet('Kosongkan draf?',`<p>${draft.size} SKU akan dihapus dari daftar pengajuan. Stok tetap sama.</p><div class="pair"><button class="soft" data-order>Batal</button><button class="primary" id="confirm26">Kosongkan</button></div>`);
+  $('#confirm26').onclick=()=>{draft.clear();save26();order26()}
+ };
+ if($('#csv26'))$('#csv26').onclick=()=>csv('Pengajuan-'+r.data.today,[['Pengaju','Stok per WIB','SKU','Produk','Varian','Stok','Jumlah diajukan'],...values().map(a=>[role.display_name,dt(r.data.as_of),a.sku,a.name,a.label,a.stock,a.n])]);
+ $('#send26').onclick=()=>share26('Pengajuan restock',[role.display_name+' · stok per '+dt(r.data.as_of),draft.size+' SKU · '+N(total())+' unit',...values().map(a=>`• ${N(a.n)} unit — ${name26(a)} (${a.sku}), sisa ${N(a.stock)}`)],true);
+ update();
+ if(focus)for(const el of document.querySelectorAll('[data-units]'))if(el.dataset.units===focus)el.scrollIntoView({block:'center'})
+}
+function shareReport26(r){
+ const d=r.data,when=format25(r.day,r.monthly)+' WIB',asof='Data per '+dt(d.as_of)+(r.query.trim()?' · hasil pencarian “'+Array.from(r.query.trim()).slice(0,90).join('')+'”':'')+(r.view==='speed'&&r.rate!=='all'?' · '+rates26[r.rate]:'');
+ if(r.view==='team')return share26('Aktivitas tim',[when,asof,...d.team.map(a=>`• ${a.name} — masuk ${N(a.incoming)}, keluar ${N(a.outgoing)}, hitung ${a.counts}, tinjau ${a.reviews}, pindah ${a.transfers}, atur lokasi ${a.placements}`)]);
+ if(r.view==='speed'){
+  const rows=rateList26(r);
+  return share26('Laju barang',[asof,'Keluar 30 hari · fast mulai '+r.fast+' unit · '+rows.length+' SKU',...rows.map(a=>`• ${name26(a)} (${a.sku}) — ${N(a.used)} keluar · ${rates26[rate26(a,r)]}`)])
+ }
+ const list=(r.view==='supply'?suggested25(r):d.items).filter(a=>matches(name26(a)+' '+a.sku,r.query));
+ if(r.view==='supply')return share26('Saran restock',[asof,`Cakupan ${r.horizon} hari · ${list.length} SKU · usulan ${N(list.reduce((s,a)=>s+a.need,0))} unit`,...list.map(a=>`• ${name26(a)} (${a.sku}) — stok ${N(a.stock)}, saran +${N(a.need)}`)]);
+ const t=totals25(list);
+ share26('Laporan stok',[when,asof,`${list.length} SKU · masuk ${N(t.incoming)} · keluar ${N(t.outgoing)} · saldo akhir ${N(t.end_qty)}`,...list.map(a=>`• ${name26(a)} (${a.sku}) — masuk ${N(a.incoming)}, keluar ${N(a.outgoing)}, saldo ${N(a.end_qty)}`)])
+}
+// Bound the encoded WhatsApp link length. Keep whole lines whenever possible.
+function chunks26(lines){
+ const pages=[];let part='';
+ for(const line of lines){
+  if(encodeURIComponent(part+'\n'+line).length>1580&&part){pages.push(part);part=''}
+  if(encodeURIComponent(line).length>1580){
+   let size=0;
+   for(const ch of line){
+    const n=encodeURIComponent(ch).length;
+    if(size+n>1580){pages.push(part);part='';size=0}
+    part+=ch;size+=n
+   }
+  }else part+=(part?'\n':'')+line
+ }
+ if(part)pages.push(part);
+ return pages
+}
+function share26(title,lines,back=false){
+ const pages=chunks26(lines),header='*StockFlow · '+title+'*';
+ const summary=!back&&pages.length>1&&title!=='Aktivitas tim';
+ let page=0;
+ sheet('Bagikan laporan',`${back?'<button class="text" data-order>‹ Kembali ke pengajuan</button>':''}<p>Periksa isi pesan. Pilih penerima dan tekan kirim di WhatsApp.${pages.length>1?' Kirim tiap bagian secara terpisah atau salin semuanya.':''}</p>
+ ${summary?'<div class="tabs"><button id="brief26" aria-pressed="false">Ringkasan</button><button id="full26" aria-pressed="true">Per SKU</button></div>':''}
+ <textarea readonly aria-label="Pratinjau pesan"  id="message26"></textarea>
+ ${pages.length>1?'<div class="row"><button class="text" id="prev26">‹ Sebelumnya</button><small id="page26"></small><button class="text" id="next26">Lanjut ›</button></div>':''}
+ <button class="primary wide" id="wa26">${ico('share')} Buka WhatsApp</button><button class="text wide" id="copy26">Salin semua teks</button>`);
+ const show=()=>{
+  $('#message26').value=header+(pages.length>1?' ('+(page+1)+'/'+pages.length+')':'')+'\n'+pages[page];
+  $('#message26').scrollTop=0;
+  if(pages.length>1){
+   $('#prev26').disabled=!page;$('#next26').disabled=page===pages.length-1;
+   $('#page26').textContent=(page+1)+' / '+pages.length
+  }
+ };
+ if(pages.length>1){$('#prev26').onclick=()=>{page--;show()};$('#next26').onclick=()=>{page++;show()}}
+ if(summary){
+  const toggle=brief=>{
+   $('#brief26').setAttribute('aria-pressed',String(brief));
+   $('#full26').setAttribute('aria-pressed',String(!brief));
+   $('#page26').parentElement.hidden=brief;
+   if(brief)$('#message26').value=header+'\n'+lines.slice(0,title==='Laporan stok'?3:2).join('\n');
+   else show()
+  };
+  $('#brief26').onclick=()=>toggle(true);$('#full26').onclick=()=>toggle(false)
+ }
+ $('#wa26').onclick=()=>window.open('https://wa.me/?text='+encodeURIComponent($('#message26').value),'_blank','noopener,noreferrer');
+ $('#copy26').onclick=async e=>{
+  const b=e.currentTarget,text=header+'\n'+lines.join('\n');
+  try{await navigator.clipboard.writeText(text);b.textContent='Teks disalin ✓'}
+  catch{
+   if(!b.isConnected)return;
+   sheet('Salin teks','<p>Tekan lama pada teks lalu pilih Salin.</p><textarea id="message26" readonly></textarea>');
+   $('#message26').value=text;$('#message26').select()
+  }
+ };
+ show()
+}
+// Print from an isolated page region and keep the existing single-label flow intact.
+function cleanPrint26(){
+ document.documentElement.classList.remove('printing26');
+ $('#paper26')?.remove();$('#size26')?.remove()
+}
+window.addEventListener('afterprint',cleanPrint26);
+dialog.addEventListener('close',cleanPrint26);
+function labels26(selected=new Map(),query='',size='a4'){
+ const rows=catalogRows26();
+ let cap=40;
+ sheet('Cetak barcode',`<div class="row"><small>${N(rows.length)} SKU sesuai filter Produk</small><select id="paperType26" aria-label="Ukuran kertas"><option value="a4">A4 · 3 kolom</option><option value="roll">50 × 30 mm</option></select></div>
+ <div class="sticky26"><button class="primary wide" id="preview26"></button>${search('Cari SKU atau varian',query,'codes26')}</div>
+ <div class="row"><button class="text" id="select26"></button><button class="text" id="reset26">Hapus pilihan</button></div>
+ <small id="limit26">Maksimal 216 label sekali cetak.</small><div id="pick26"></div>`);
+ $('#paperType26').value=size;
+ const filtered=()=>rows.filter(v=>matches(v.index,query));
+ function update(){
+  const n=[...selected.values()].reduce((s,v)=>s+v,0),ok=n>0&&n<=216&&[...selected.values()].every(qtyOK26);
+  $('#preview26').disabled=!ok;
+  $('#preview26').innerHTML=ico('print')+' Pratinjau · '+(Number.isFinite(n)?N(n):'—')+' label';
+  $('#limit26').textContent=n>216?'Kurangi pilihan hingga maksimal 216 label.':selected.size&&!ok?'Isi jumlah bulat minimal 1 untuk setiap SKU.':'Maksimal 216 label sekali cetak.';
+  $('#limit26').classList.toggle('red',!!selected.size&&!ok)
+ }
+ function draw(){
+  const list=filtered();
+  $('#select26').textContent='Pilih semua ('+N(list.length)+')';
+  $('#pick26').innerHTML=list.slice(0,cap).map(a=>`<div class="row line"><label class="grow"><input type="checkbox" data-pick-label="${a.id}" ${selected.has(a.id)?'checked':''}><span class="grow"><b>${esc(a.name)}</b><small>${join(a.label,a.sku)}</small></span></label><input type="number" min="1" max="216" inputmode="numeric" data-copies="${a.id}" aria-label="Jumlah label ${a.sku}" ${selected.has(a.id)?'':'disabled'} value="${selected.get(a.id)??1}"></div>`).join('')||empty('Tidak ada SKU yang cocok.');
+  if(list.length>cap){
+   $('#pick26').insertAdjacentHTML('beforeend','<button id="extra26" class="soft wide">Tampilkan lagi</button>');
+   $('#extra26').onclick=()=>{cap+=40;draw()}
+  }
+  update()
+ }
+ $('#codes26').oninput=e=>{query=e.target.value;cap=40;draw()};
+ $('#pick26').oninput=e=>{
+  const t=e.target,id=t.dataset.pickLabel;
+  if(id){
+   const qty=t.closest('.row').querySelector('[data-copies]');
+   qty.disabled=!t.checked;
+   if(t.checked)selected.set(id,qty.valueAsNumber);else selected.delete(id)
+  }else if(t.dataset.copies)selected.set(t.dataset.copies,t.valueAsNumber);
+  update()
+ };
+ $('#select26').onclick=()=>{
+  const add=filtered().filter(a=>!selected.has(a.id));
+  if(add.length+selected.size>216){$('#limit26').textContent='Pilihan melebihi 216 SKU. Persempit pencarian dulu.';$('#limit26').classList.add('red');return}
+  for(const a of add)selected.set(a.id,1);
+  draw()
+ };
+ $('#reset26').onclick=()=>{selected.clear();draw()};
+ $('#preview26').onclick=()=>{
+  const format=$('#paperType26').value,labels=[];
+  try{
+   for(const [id,n] of selected){
+    const a=find(id),canvas=document.createElement('canvas');
+    if(!a||a.archived_at)return toast('Pilihan berubah. Tutup dan pilih SKU aktif.');
+    JsBarcode(canvas,a.sku,{format:'CODE128',width:4,height:155,margin:48,marginTop:10,marginBottom:8,font:'monospace',fontSize:40,textMargin:12,background:'#fff',lineColor:'#000'});
+    const img=canvas.toDataURL();
+    for(let i=0;i<n;i++)labels.push({a,img})
+   }
+  }catch{return toast('Barcode tidak dapat dibuat. Cek SKU dan muat ulang aplikasi.')}
+  const card=({a,img})=>`<div class="sticker26"><b>${esc(a.name)}</b><span>${esc(a.label)}</span><img src="${img}" alt="${esc(a.sku)}"></div>`;
+  sheet('Pratinjau barcode',`<div class="row"><button class="text" id="back26">‹ Ubah pilihan</button><small>${selected.size} SKU · ${labels.length} label</small></div>
+  <button class="primary wide" id="print26">${ico('print')} Cetak · ${format==='a4'?'A4':'50 × 30 mm'}</button><p>Pilih ukuran kertas yang sama di printer. Gunakan skala 100% dan matikan header serta footer. Nama panjang bisa terpotong.</p>
+  <div id="previewList26">${[...new Set(labels.map(x=>x.a))].map(a=>`<small>${selected.get(a.id)} ×</small>`+card(labels.find(l=>l.a===a))).join('')}</div>`);
+  $('#back26').onclick=()=>labels26(selected,query,format);
+  $('#print26').onclick=()=>{
+   cleanPrint26();
+   const area=document.createElement('section'),style=document.createElement('style'),roll=format==='roll';
+   area.id='paper26';area.className=format;
+   style.id='size26';style.textContent=roll?'@page {size:50mm 30mm;margin:0}':'@page {size:A4 portrait;margin:9mm}';
+   const count=roll?1:24;
+   for(let i=0;i<labels.length;i+=count){
+    const page=document.createElement('div');page.innerHTML=labels.slice(i,i+count).map(card).join('');area.append(page)
+   }
+   document.head.append(style);document.body.append(area);document.documentElement.classList.add('printing26');
+   try{window.print()}catch{cleanPrint26();toast('Cetak belum didukung. Coba buka di Chrome.')}
+  }
+ };
+ draw()
 }
 
 function render(){
@@ -955,6 +1244,18 @@ document.addEventListener('click',e=>{
  const d=b.dataset,k=Object.keys(d)[0],v=d[k];
  switch(k){
  case 'go':go(v);break;
+ case 'grouped':ui.grouped=!ui.grouped;ui.limit=40;render();break;
+ case 'rate':ui.report.rate=v;ui.report.cap=35;render();break;
+ case 'speedDetail':{
+  const r=ui.report,a=r.data.items.find(a=>a.id===v);
+  if(a)sheet(rates26[rate26(a,r)],`<div class="who"><b>${esc(a.name)}</b><small>${join(a.label,a.sku)}</small></div>${[['Keluar 30 hari',N(a.used)+' unit'],['Rata-rata',N(Math.round(a.used/30*100)/100)+' unit/hari'],['Stok',N(a.stock)+' unit']].map(([k,x])=>`<div class="row line"><span>${k}</span><b>${x}</b></div>`).join('')}<button class="soft wide" data-detail="${v}">Lihat produk</button>`);
+  break
+ }
+ case 'shareReport':shareReport26(ui.report);break;
+ case 'order':order26();break;
+ case 'request':addOrder26(v);break;
+ case 'labels':labels26();break;
+
  case 'alerts':alerts25();break;
  case 'report':open25(v);break;
  case 'reportTab':reportTab25(v);break;
@@ -1050,7 +1351,8 @@ async function load(auto=false){
   $('#network').hidden=true;syncBell25();
   if(auto&&ui.page==='report')return;
   if(auto&&(dialog.open||ui.bulk))return;
-  if(auto&&$('#results'))$('#results').innerHTML=results();
+  if(auto&&ui.page==='box'&&ui.grouped&&$('#results'))refreshGroups26();
+  else if(auto&&$('#results'))$('#results').innerHTML=results();
   else if(!auto||ui.page!=='moves')render()
  }catch(e){if(n===request){$('#network').hidden=false;$('#network').textContent='Stok belum diperbarui. Periksa jaringan dan tekan tombol sinkronisasi.'}throw e}
  finally{if(n===request)$('#refresh').classList.remove('spin')}
@@ -1100,6 +1402,7 @@ function loginError(error) {
   return 'Gagal memuat akun. Coba lagi atau hubungi Leader.';
 }
 function signedOut(){
+ cleanPrint26();
  epoch++;request++;lastRisk25=null;$('#alertNum').hidden=true;closeSheet();user=null;role=null;ui=state();products=[];vs=[];counts=[];moves=[];names.clear();byId.clear();
  $('#account').textContent='';$('#content').textContent='';$('#app').hidden=true;$('#auth').hidden=false;$('#splash').hidden=true
 }
