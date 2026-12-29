@@ -1,7 +1,59 @@
-<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>StockFlow 2.1 | Inventory</title><meta name="theme-color" content="#f4f7fd"><link rel="stylesheet" href="style.css"></head><body>
-<header><div class="brand"><span class="brand-icon">▦</span><span class="brand-stack"><b>StockFlow</b><small>INVENTORY 2.1.1</small></span></div><div id="identity">Belum terhubung</div></header>
-<main><section id="setup" class="panel hidden"><h2>Hubungkan database</h2><p>Konfigurasi Supabase belum bisa dibaca. Periksa alamat proyek dan publishable key di <code>v2/config.js</code>.</p></section>
-<section id="auth" class="panel hidden"><h1>Masuk ke StockFlow</h1><p>Gunakan akun Leader atau Staff yang sudah terdaftar.</p><form id="login"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button disabled>Masuk</button></form><p id="connection" role="status"></p></section>
-<section id="app" class="hidden"><div class="toolbar"><div class="page-title"><small>GUDANG / INVENTORY</small><h1 id="pageTitle">Ringkasan stok</h1><p id="pageSubtitle">Pantau stok dan aktivitas gudang dalam satu tempat.</p></div><div class="top-actions"><button id="refresh" class="secondary" type="button" title="Muat ulang data">↻ <span>Refresh</span></button><button id="export" class="secondary" type="button">⇩ <span>Ekspor CSV</span></button><button id="retryPending" class="secondary" hidden>Coba ulang batch tertunda</button><button id="logout" class="secondary" type="button">Keluar</button></div></div><nav class="app-nav" aria-label="Navigasi StockFlow"><button data-tab="dashboard" class="active"><span class="nav-icon">▦</span><span>Beranda</span></button><button data-tab="products"><span class="nav-icon">▤</span><span>Produk</span></button><button data-tab="moves"><span class="nav-icon">⇄</span><span>Transaksi</span></button><button data-tab="bulk"><span class="nav-icon">≡</span><span>Bulk</span></button><button data-tab="counts"><span class="nav-icon">☑</span><span>Opname</span></button><button data-tab="history"><span class="nav-icon">◷</span><span>Riwayat</span></button></nav><div id="content"></div></section>
-<div id="message" role="status" aria-live="polite"></div></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="../v2/config.js"></script><script src="app.js?v=2.1.1"></script></body></html>
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6fb">
+<title>StockFlow 2.2 · Gudang</title>
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css?v=220">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('sf-theme')||'light'}catch{}</script>
+</head>
+<body>
+<div id="splash"><img src="icon.svg" alt="">StockFlow</div>
+<section id="setup" hidden><img src="icon.svg" width="48" alt=""><h1>StockFlow</h1><p>Konfigurasi belum termuat. Periksa koneksi lalu coba lagi.</p><button class="primary" onclick="location.reload()">Muat ulang</button></section>
+<section id="auth" hidden>
+ <div class="loginBox">
+  <div class="scene">
+   <div class="brand"><img src="icon.svg" alt="">StockFlow</div>
+   <img class="art" src="depot.svg" alt="">
+   <div class="sceneText">Inventori gudang <span>v2.2</span></div>
+  </div>
+  <div class="loginBody">
+   <h1>Selamat datang</h1>
+   <p>Masuk untuk mengelola stok gudang.</p>
+   <form id="login">
+    <label for="email">Email</label>
+    <div class="input"><i data-icon="mail"></i><input id="email" type="email" name="email" autocomplete="username" placeholder="nama@email.com" required></div>
+    <label for="pass">Kata sandi</label>
+    <div class="input"><i data-icon="lock"></i><input id="pass" name="password" type="password" required autocomplete="current-password" placeholder="Masukkan kata sandi"><button type="button" class="icon" id="eye" aria-label="Tampilkan kata sandi"><i data-icon="eye"></i></button></div>
+    <button disabled type="submit" class="primary wide"><span>Masuk</span><i data-icon="arrow"></i></button>
+   </form>
+   <div class="connection"><span id="connection" role="status">Mengecek koneksi…</span></div>
+  </div>
+ </div>
+</section>
+<div id="app" hidden>
+ <header><div class="frame bar">
+  <button class="brand" data-go="home"><img src="icon.svg" alt="">StockFlow</button>
+  <nav id="nav" aria-label="Menu utama"></nav>
+  <div class="actions"><button class="icon" id="refresh" aria-label="Perbarui stok"><i data-icon="refresh"></i></button><button id="account" aria-label="Menu akun dan pengaturan"></button></div>
+ </div></header>
+ <main class="frame">
+ <div id="network" role="status" hidden></div>
+ <div id="pending" hidden></div>
+ <div id="content"></div>
+ </main>
+</div>
+<dialog id="sheet" aria-labelledby="sheetTitle">
+ <div class="row sheetTop"><h2 id="sheetTitle"></h2><button aria-label="Tutup" class="icon" data-close><i data-icon="close"></i></button></div>
+ <div id="body"></div>
+ <p id="warning" role="alert"></p>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="../v2/config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="app.js?v=220"></script>
+</body></html>
