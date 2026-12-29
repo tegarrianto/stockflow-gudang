@@ -271,3 +271,41 @@ dialog[open]{animation:rise .2s}
 #placeLog .line div{margin:4px 0}
 #placeLog{margin-top:12px}
 #unassign[hidden]{display:none}
+
+/* StockFlow 2.4 */
+.catalogSearch{position:relative}
+.catalogSearch .search{padding-right:45px;margin-bottom:0}
+.catalogSearch button{position:absolute;right:5px;top:3px;color:var(--brand);background:var(--pale);border-radius:13px;width:42px;height:44px}
+.catalogSearch button svg{width:25px;height:25px}
+.catalogSearch~.tabs{margin-bottom:5px}
+.sku24{min-height:44px;margin-bottom:6px}
+.sku24 small{font-size:14px}
+.sku24 .text{font-size:14px}
+.actions24{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));margin:12px 0}
+.actions24 button{font-size:14px;padding:10px 6px;min-height:44px}
+.actions24 button:only-child{grid-column:1/-1}
+.count24 button{font-size:15px;min-height:50px}
+.name24{background:var(--pale);padding:14px 16px;border-radius:16px;color:var(--brand);font-size:14px}
+.hint24{display:block;margin-top:12px}
+.danger24{color:var(--red);justify-content:center}
+.badge24{color:var(--brand);font-size:13px}
+#label24{background:white;color:#111;border:1px solid var(--line);border-radius:16px;padding:16px 6px 8px;text-align:center;break-inside:avoid}
+#label24 small{color:#111;font-size:14px}
+#label24 canvas{display:block;width:100%;height:auto;margin:6px auto}
+#scanVideo{width:100%;background:#172338;object-fit:cover;aspect-ratio:1.45;border-radius:16px}
+.line24 input{width:84px;text-align:center;min-height:46px;padding:8px 5px;background:var(--soft)}
+.line24 input:not(:placeholder-shown){color:var(--brand);background:var(--pale);font-weight:bold}
+.line24 .difference{color:var(--brand);font-weight:bold}
+.line24 .difference:empty{display:none}
+.bulkFoot{display:flex;align-items:center;justify-content:space-between;padding:12px 8px;position:sticky;bottom:0;background:var(--base);gap:14px;border-top:1px solid var(--line);margin-top:12px}
+.bulkFoot .primary{flex:1}
+@media(max-width:899px){.bulkFoot{bottom:calc(73px + var(--safe))}}
+@media(max-width:370px){.catalogSearch input::placeholder{font-size:12px}.catalogSearch .input{gap:5px;padding-left:9px}.actions24 button{gap:5px;font-size:13px}}
+@media print{
+ body:has(#label24),html:has(#label24){background:#fff!important;overflow:visible!important}
+ body:has(#label24)>:not(dialog),dialog:has(#label24) .sheetTop,dialog:has(#label24) #body>:not(#label24){display:none!important}
+ dialog:has(#label24)::backdrop{background:none;backdrop-filter:none}
+ dialog:has(#label24){position:static!important;box-shadow:none;padding:0;margin:0;overflow:visible;width:100%;max-height:none;animation:none}
+ #label24{border:0;width:min(62mm,100%);padding:1mm 0;margin:0 auto;font-size:10pt;line-height:1.2}
+ #label24 small{font-size:9pt}
+}
