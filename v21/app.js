@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.8</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.8.1</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -110,15 +110,17 @@ function editItem(v){
  <label>Kategori<input name="category" maxlength="80" value="${esc(v.category)}"></label>
  <small class="hint24">Nama dan kategori berlaku untuk ${siblings} varian produk ini, termasuk yang diarsipkan.</small>
  <label>Nama varian<input name="variant" required maxlength="120" value="${esc(info28(v).label)}"></label>${packFields28(info28(v))}
+ <details class="prefs28"><summary>Atribut dan komponen produk</summary>${settings281(v)}
+ <small>Perubahan berlaku untuk seluruh produk. Nama varian lama tetap sama.</small></details>
  <label>Stok minimum<input name="minimum" type="number" min="0" max="999999999" required inputmode="numeric" value="${v.minimum_stock}"></label>
  <button class="primary wide">Simpan perubahan</button>
  <button type="button" class="text wide danger24" data-archive="${v.id}">${ico('archive')} Arsipkan SKU ini</button></form>`);
- hook28($('#editItem'));
+ hook28($('#editItem'));mount281($('#editItem'));
  $('#editItem').onsubmit=e=>{
   e.preventDefault();const f=new FormData(e.target);
-  const edit={op:'edit',name:f.get('product').trim(),category:f.get('category').trim(),label:f.get('variant').trim(),minimum:Number(f.get('minimum')),original_name:v.name,original_category:v.category};
+  const edit={op:'edit',name:f.get('product').trim(),category:f.get('category').trim(),label:f.get('variant').trim(),minimum:Number(f.get('minimum')),original_name:v.name,original_category:v.raw281??v.category};
   try{
-   edit.label=storeLabel28(edit.label,f);validate28(edit);
+   edit.category=packCategory281(f,edit.name,v);edit.label=storeLabel28(edit.label,f);validate28(edit);
    if([...byId.values()].some(x=>x.id!==v.id&&key28(x)===key28(edit)))throw Error('Varian ini sudah ada. Periksa juga arsip.');
   }catch(e){return toast(e.message)}
   if(bucket27(edit.label))return toast('Nama ini dipakai sistem karantina.');
@@ -135,7 +137,7 @@ function catalogChange(v,edit,msg){
 }
 function archiveItem(v){
  const restore=!!v.archived_at;
- const reason=restore?'':held27(v)?'Masih ada barang di karantina. Selesaikan retur atau barang rusak dulu.':v.stock>0?'Stok masih '+N(v.stock)+' unit. Hanya SKU dengan stok nol yang bisa diarsipkan.':
+ const reason=restore?'':vs.some(x=>x.part281===v.sku)?'Masih dipakai sebagai komponen. Ubah produk terkait dulu.':held27(v)?'Masih ada barang di karantina. Selesaikan retur atau barang rusak dulu.':v.stock>0?'Stok masih '+N(v.stock)+' unit. Hanya SKU dengan stok nol yang bisa diarsipkan.':
  counts.some(c=>c.status==='pending'&&c.variant_id===v.id)?'Selesaikan pengajuan opname terlebih dulu.':
  v.id in ui.cart||v.id in ui.physical?'Keluarkan dulu SKU ini dari draf transaksi atau opname.':'';
  sheet(restore?'Pulihkan SKU?':'Arsipkan SKU?',placeTitle(v)+
@@ -222,8 +224,8 @@ function results(){
  }
  a=catalogRows26();
  if(ui.favOnly&&!a.length)return empty(favorites27().length?'Tidak ada favorit yang sesuai filter.':'Buka detail produk lalu ketuk Favorit. Tersimpan untuk akun ini di perangkat ini.','star');
- if(ui.grouped)return groups26(a);
- return `<div class="row sku24"><small>${N(a.length)} SKU · ${N(a.reduce((s,v)=>s+Number(v.stock),0))} unit</small>${leader()?`<button class="text" data-archives>${ico('archive')} Arsip</button>`:''}</div><div class="list">${a.slice(0,ui.limit).map(v=>stockRow(v)).join('')||empty('Tidak ada varian yang cocok.')}</div>`+more(a);
+ if(ui.grouped)return noVariant281()+groups26(a);
+ return noVariant281()+`<div class="row sku24"><small>${N(a.length)} SKU · ${N(a.reduce((s,v)=>s+Number(v.stock),0))} unit</small>${leader()?`<button class="text" data-archives>${ico('archive')} Arsip</button>`:''}</div><div class="list">${a.slice(0,ui.limit).map(v=>stockRow(v)).join('')||(noVariant281()?'':empty('Tidak ada varian yang cocok.'))}</div>`+more(a);
 }
 const more=a=>a.length>ui.limit?'<button class="soft wide" data-more>Tampilkan lagi</button>':'';
 // Locations: a blank label, a free-text label, or per-place balances with a computed remainder.
@@ -471,7 +473,7 @@ function review(retry=null){
  }
  sheet(retry?'Transaksi tertunda':'Tinjau transaksi',`<p>${rows[0].kind==='IN'?'Barang masuk':'Barang keluar'} · ${rows.length} SKU</p>
  ${rows.map(r=>{const v=find(r.variant_id);return `<div class="row line"><div class="grow"><b>${esc(v.name)}</b><small>${join(v.label,v.sku,r.zone!==undefined?zoneName(r.zone):'')}</small></div><b>${N(r.qty)} unit</b></div>`}).join('')}
- <p>${esc(data.note)}</p>${data.note?.startsWith('[SF28:')?'<small>Total unit termasuk tutup. Semua SKU disimpan bersamaan.</small>':''}
+ <p>${esc(data.note)}</p>${data.note?.startsWith('[SF28:')?'<small>Total unit termasuk komponen. Semua SKU disimpan bersamaan.</small>':''}
  ${data.legacy?'<p>Pastikan transaksi lama ini milik akun kamu sebelum mencoba lagi.</p>':''}
  ${retry?'<p>Kirim ulang memakai ID yang sama untuk mencegah pencatatan ganda.</p>':''}
  <button class="primary wide" id="commit">${retry?'Coba lagi':'Simpan'} · ${N(rows.reduce((n,r)=>n+r.qty,0))} unit</button>`);
@@ -946,35 +948,258 @@ function template272(){
 function add(){
  sheet('Tambah katalog',menu('batch','Peta varian','data-map28')+menu('batch','Hitung stok awal','data-open272="fast"')+menu('box','Produk baru','data-new')+(products.length?menu('batch','Varian produk','data-variants'):'')+menu('upload','Impor dari Excel atau CSV','data-import'))
 }
+
+// The category field travels with empty products too. Only custom settings
+// need the compact suffix. Never silently truncate a category or an attribute.
+const defaults281=['Warna','Ukuran'];
+const cable281=n=>/\bkabel\s*(tie[s]?|tis|ty[s]?)\b|\bcable\s*ties?\b/i.test(n);
+function product281(p){
+ const raw=p.category||'',m=raw.match(/^(.*?)\s*⟦([^⟦⟧@]+?)(?:@(STF-\d+))?⟧$/);
+ return {...p,raw281:raw,category:m?m[1]:raw,attrs281:m?m[2].split('|'):defaults281.slice(),part281:m?.[3]||''}
+}
+function fixed281(n){
+ return /^(?:botol\b|kale\b|(?:toples )?cupang$|tutup (?:botol|cupang|toples cupang)$)/i.test(clean272(n))
+}
+function settings281(p={}){
+ const attrs=p.attrs281||defaults281;
+ const options=vs.filter(x=>!info28(x).body&&!x.part281&&x.product_id!==p.product_id);
+ const has=options.some(x=>x.sku===p.part281);
+ return `<div class="settings281">
+ <div class="row"><b>Atribut varian</b><button type="button" id="more281" class="text">${ico('plus')} Atribut</button></div>
+ <div id="attrs281">${attrs.map(attr281).join('')}</div>
+ <small>Ubah nama atau urutan sebelum menambah varian. Maksimal 4 atribut.</small>
+ <details id="part281" ${p.part281?'open':''}><summary>Komponen tambahan</summary>
+ <label>Potong 1 pcs tiap barang keluar<select name="part281"><option value="">Tanpa komponen</option>
+ ${p.part281&&!has?`<option value="${esc(p.part281)}" selected>${esc(p.part281)} · Tidak aktif</option>`:''}
+ ${options.map(x=>`<option value="${esc(x.sku)}" ${x.sku===p.part281?'selected':''}>${join(x.name,x.label,x.sku)}</option>`).join('')}</select></label>
+ <small>Untuk semua varian produk ini. Pilih SKU yang sudah terdaftar.</small></details>
+ </div>`
+}
+function attr281(s){
+ return `<div class="row"><input name="attr281" aria-label="Nama atribut" maxlength="20" value="${esc(s)}" placeholder="Misalnya bahan"><button class="icon" type="button" aria-label="Hapus atribut" data-drop281>${ico('close')}</button></div>`
+}
+function mount281(form){
+ const a=$('#attrs281'),more=$('#more281'),n=form.querySelector('[name=title],[name=product]');
+ function sync(){
+  more.disabled=a.childElementCount>=4;
+  for(const b of a.querySelectorAll('button'))b.disabled=a.childElementCount===1;
+  $('#part281').hidden=fixed281(n.value)
+ }
+ more.onclick=()=>{if(a.childElementCount<4){a.insertAdjacentHTML('beforeend',attr281(''));sync();a.lastElementChild.querySelector('input').focus()}};
+ a.onclick=e=>{const b=e.target.closest('[data-drop281]');if(b&&a.childElementCount>1){b.parentElement.remove();sync()}};
+ n.addEventListener('input',sync);sync()
+}
+function packCategory281(f,name,p){
+ const cat=clean272(f.get('category')),attrs=f.getAll('attr281').map(clean272),sku=fixed281(name)?'':f.get('part281')||'';
+ if(!attrs.length||attrs.length>4||attrs.some(s=>!s||/[⟦⟧|@]/.test(s))||new Set(attrs.map(key272)).size!==attrs.length)throw Error('Isi nama atribut yang berbeda. Hindari tanda @, | dan kurung ganda.');
+ if(/[⟦⟧]/.test(cat))throw Error('Hapus tanda ⟦ atau ⟧ dari kategori.');
+ if(sku){
+  const x=vs.find(v=>v.sku===sku);
+  if(!x||x.product_id===p?.product_id||x.part281||info28(x).body||!/^STF-\d+$/.test(sku))throw Error('Pilih komponen aktif dari produk lain.');
+  const used=new Set(vs.map(w=>w.part281));
+  if(p&&vs.some(v=>v.product_id===p.product_id&&used.has(v.sku)))throw Error('Produk ini sudah dipakai sebagai komponen.');
+ }
+ const text=attrs.join('|')===defaults281.join('|')&&!sku?cat:(cat+' ⟦'+attrs.join('|')+(sku?'@'+sku:'')+'⟧').trim();
+ if(text.length>80)throw Error('Singkat kategori atau atribut sebanyak '+(text.length-80)+' karakter agar dapat disimpan.');
+ return text
+}
 function productForm(){
- sheet('Produk baru',`<form id="product"><label>Nama produk<input name="title" required maxlength="120" placeholder="Contoh, Toples Cupang 5L"></label><label>Kategori<input name="category" maxlength="80" placeholder="Opsional"></label><button class="primary wide">Simpan produk</button></form>`);
- $('#product').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);run(async()=>{
-  const name=f.get('title').trim();
-  if(!name||products.some(p=>norm(p.name)===norm(name)))throw Error('Nama produk kosong atau sudah terdaftar.');
-  const id=await rpc('create_product',{p_name:name,p_category:f.get('category').trim()});
-  await saved('Produk tersimpan.');if(products.some(p=>p.id===id))variantForm(id)
+ sheet('Produk baru',`<form id="product">
+ <label>Nama produk<input name="title" required maxlength="120" placeholder="Contoh, Kabel Ties"></label>
+ <label>Kategori<input name="category" maxlength="80" placeholder="Opsional"></label>
+ ${settings281()}
+ <button class="primary wide">Simpan produk</button>
+ <small>Produk langsung muncul di Peta varian. Kamu bisa menambahkan ukuran dan warna kapan saja.</small></form>`);
+ const form=$('#product');mount281(form);
+ form.onsubmit=e=>{e.preventDefault();const f=new FormData(form);run(async()=>{
+  const name=clean272(f.get('title'));
+  if(!name||products.some(p=>key272(p.name)===key272(name)))throw Error('Nama produk kosong atau sudah terdaftar.');
+  const id=await rpc('create_product',{p_name:name,p_category:packCategory281(f,name)});
+  await saved('Produk tersimpan.');if(products.some(p=>p.id===id))map28(name)
  })}
 }
-function variantForm(id=''){
- sheet('Buat varian',`<form id="variant"><label>Produk<select name="prod" required><option value="">Pilih produk</option>${products.map(p=>`<option value="${p.id}" ${id===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
- <label>Nama varian atau warna<input name="labels" required placeholder="Biru, Putih"></label>
- <label>Ukuran atau model <small>Opsional</small><input name="size" placeholder="3L, 5L"></label>
- <p class="meta">Pisahkan dengan koma untuk membuat kombinasi.</p>
- <div class="pair"><label>Lokasi awal (opsional)<input maxlength="80" name="loc" placeholder="A-01"></label><label>Stok minimum<input name="min" type="number" inputmode="numeric" required min="0" max="999999999" value="5"></label></div>
- <div id="combos"></div><button class="primary wide">Simpan varian</button></form>`);
- const form=$('#variant'),parts=s=>[...new Set(s.split(',').map(t=>t.trim()).filter(Boolean))];
- function preview(){
-  const f=new FormData(form),sizes=parts(f.get('size')),labels=parts(f.get('labels'));
-  if(labels.length*(sizes.length||1)>100){$('#combos').innerHTML='<p>Maksimal 100 kombinasi.</p>';return}
-  const list=labels.flatMap(a=>sizes.length?sizes.map(b=>a+' / '+b):[a]);
-  $('#combos').innerHTML=list.map(s=>{
-    const dup=[...byId.values()].some(v=>v.product_id===f.get('prod')&&norm(v.label)===norm(s));
-    return `<label class="option"><input type="checkbox" name="combo" ${dup||s.length>120?'disabled':'checked'} value="${esc(s)}">${esc(s)}${dup?' · Sudah ada atau diarsipkan':s.length>120?' · Terlalu panjang':''}</label>`
-  }).join('')
+// A comma between digits is part of a decimal. For a list of numbers use
+// semicolons or a new line, so 4,8 never turns into two dimensions.
+function parts281(s){
+ let buf='',parts=[];
+ for(let i=0;i<s.length;i++){
+  const c=s[i];
+  if(/[;\r\n]/.test(c)||(c===','&&!(/\d/.test(s[i-1])&&/\d/.test(s[i+1])))){parts.push(buf);buf=''}
+  else buf+=c
  }
- form.oninput=e=>{if(['prod','labels','size'].includes(e.target.name))preview()};
- form.onsubmit=e=>{e.preventDefault();const f=new FormData(form),p=products.find(p=>p.id===f.get('prod'));const rows=f.getAll('combo').map(label=>({p,label,loc:f.get('loc'),min:+f.get('min')}));if(!rows.length)return toast('Pilih minimal satu varian baru.');saveVariants(rows)}
+ parts.push(buf);
+ const set=new Map();
+ for(const x of parts){
+  let value=clean272(x);
+  if(!value)continue;
+  value=value.replace(/^(\d+(?:[.,]\d+)?)\s*(?:mm)?\s*[xX×*]\s*(\d+(?:[.,]\d+)?)\s*(?:mm)?$/i,
+   (full,a,b)=>/mm/i.test(full)?measure281(a,b):full);
+  if(!set.has(key272(value)))set.set(key272(value),value)
+ }
+ return [...set.values()]
 }
+function measure281(a,b){
+ function mm(x){
+  const s=x.trim().replace(',','.');
+  if(!/^\d{1,6}(?:\.\d{1,5})?$/.test(s)||!(+s>0))throw Error('Gunakan ukuran positif dalam mm, misalnya 4,8 dan 300.');
+  return String(+s).replace('.',',')+' mm'
+ }
+ return mm(a)+' × '+mm(b)
+}
+function variantForm(id=''){
+ const canSave=leader();
+ sheet('Buat varian',`<form id="variant"><label>Produk<select name="prod" required><option value="">Pilih produk</option>${products.map(p=>`<option value="${esc(p.id)}" ${id===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
+ <div id="fields281"></div>
+ <small>Pisahkan pilihan dengan titik koma atau baris baru. Koma desimal tetap utuh.</small>
+ <div id="combos"></div>
+ <details class="prefs28"><summary>Lokasi dan stok minimum</summary>
+ <div class="grid272"><label>Lokasi<input maxlength="80" name="loc" placeholder="A-01"></label><label>Minimum<input name="min" type="number" inputmode="numeric" required min="0" max="999999999" value="0"></label></div></details>
+ <button class="primary wide" id="next281" disabled>Lanjut ke hitung</button>
+ ${canSave?'<button type="button" class="soft wide" id="zero281" disabled>Simpan dengan stok 0</button>':''}
+ <small>Gunakan hitung untuk memasukkan stok fisik ke draf.${canSave?' Pilih stok 0 hanya untuk varian yang benar-benar habis.':''}</small>
+ </form>`);
+ const form=$('#variant'),pick=form.elements.prod,fields=$('#fields281'),box=$('#combos'),next=$('#next281'),zero=$('#zero281');
+ let p,attrs,excluded=new Set(),taken;
+ function draw(){
+  p=products.find(x=>x.id===pick.value);attrs=p?.attrs281||defaults281;
+  excluded.clear();
+  const used=[...byId.values(),...draft272().rows];
+  taken=new Set(used.map(key28));
+  const own=used.filter(x=>p&&key272(x.name)===key272(p.name)&&!x.archived_at&&!isBucket27(x));
+  fields.innerHTML=attrs.map((a,i)=>{
+   const size=/ukuran|dimensi|size/i.test(a),tie=size&&cable281(p?.name||'');
+   const existing=[...new Set(own.map(v=>read28(v.label).label.split(' / ')).filter(parts=>parts.length===attrs.length).map(parts=>parts[i]))].slice(0,15);
+   return `<section class="field281"><label for="val281-${i}">${esc(a)}${i?' <small>Opsional</small>':''}</label>
+   ${tie?`<div class="measure281">
+   <div class="grid272"><label>Lebar (mm)<input data-w281 inputmode="decimal" placeholder="4,8" maxlength="12"></label>
+   <label>Panjang (mm)<input data-h281 inputmode="decimal" placeholder="300" maxlength="12"></label></div>
+   <button type="button" class="soft wide" data-mm281="${i}">${ico('plus')} Tambah ukuran</button></div>`:''}
+   <textarea class="entry281" rows="1" name="${['labels','size','option3','option4'][i]}" id="val281-${i}" maxlength="3000" placeholder="${tie?'4,8 mm × 300 mm':size?'S; M; L':/warna/i.test(a)?'Hitam; Putih':'Masukkan pilihan'}"></textarea>
+   ${existing.length?`<div class="pick281">${existing.map(tag=>`<button type="button" data-use281="${i}">${esc(tag)}</button>`).join('')}</div>`:''}</section>`
+  }).join('');
+  preview()
+ }
+ function values(){
+  const groups=[...fields.querySelectorAll('.entry281')].map(el=>{
+   const vals=parts281(el.value);
+   if(el.parentElement.querySelector('.measure281'))return [...new Set(vals.map(x=>x.replace(/^(\d+(?:[.,]\d+)?)\s*[xX×*]\s*(\d+(?:[.,]\d+)?)$/,(all,a,b)=>measure281(a,b))))];
+   return vals
+  }).filter(a=>a.length);
+  if(!p||!groups.length)return [];
+  if(groups.reduce((n,g)=>n*g.length,1)>100)throw Error('Maksimal 100 kombinasi sekaligus.');
+  return groups.reduce((rows,g)=>rows.flatMap(r=>g.map(x=>r?r+' / '+x:x)),[''])
+ }
+ function refresh(){
+  const n=box.querySelectorAll('[name=combo]:checked:not(:disabled)').length;
+  next.disabled=!n;if(zero)zero.disabled=!n;
+  next.textContent=n?'Lanjut ke hitung · '+n:'Lanjut ke hitung'
+ }
+ function preview(){
+  try{
+   const rows=values(),seen=new Set();
+   box.innerHTML=rows.length?`<div class="row"><b>Pilih kombinasi</b><button type="button" class="text" id="toggle281">Pilih / hapus semua</button></div>`+rows.map(label=>{
+    const v={name:p.name,label},key=key28(v);
+    let why=taken.has(key)||seen.has(key)?'Sudah ada, di draf atau arsip':label.length>120?'Terlalu panjang':'';
+    seen.add(key);
+    try{validate28(v)}catch(e){why=e.message}
+    return `<label class="option"><input type="checkbox" name="combo" ${why?'disabled':excluded.has(label)?'':'checked'} value="${esc(label)}"><span>${esc(label)}${why?'<small>'+esc(why)+'</small>':''}</span></label>`
+   }).join(''):'';
+  }catch(e){box.innerHTML='<p class="red">'+esc(e.message)+'</p>'}
+  refresh()
+ }
+ function append(i,text){
+  const el=$('#val281-'+i);
+  el.value=parts281([el.value,text].join(';')).join('; ');el.style.height='auto';el.style.height=el.scrollHeight+3+'px';preview()
+ }
+ function addSize(b){
+  const block=b.closest('.measure281'),w=block.querySelector('[data-w281]'),h=block.querySelector('[data-h281]');
+  const text=measure281(w.value,h.value);append(b.dataset.mm281,text);
+  w.value='';h.value='';b.textContent='+ Tambah ukuran';$('#warning').textContent=''
+ }
+ fields.onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  try{if(b.dataset.mm281)addSize(b);else if(b.dataset.use281)append(b.dataset.use281,b.textContent)}
+  catch(err){toast(err.message)}
+ };
+ form.oninput=e=>{
+  const el=e.target;
+  if(el===pick)draw();
+  else if(el.classList.contains('entry281')){el.style.height='auto';el.style.height=el.scrollHeight+3+'px';preview()}
+  else if(el.name==='combo'){if(el.checked)excluded.delete(el.value);else excluded.add(el.value);refresh()}
+  else if(el.closest('.measure281')){
+   const box=el.closest('.measure281'),button=box.querySelector('button');
+   try{button.textContent='+ '+measure281(box.querySelector('[data-w281]').value,box.querySelector('[data-h281]').value)}catch{button.textContent='+ Tambah ukuran'}
+  }
+ };
+ pick.onchange=()=>{if(pick.value!==(p?.id||''))draw()};
+ box.onclick=e=>{
+  if(e.target.id!=='toggle281')return;
+  const check=!box.querySelector('[name=combo]:checked');
+  for(const el of box.querySelectorAll('[name=combo]:not(:disabled)')){el.checked=check;if(check)excluded.delete(el.value);else excluded.add(el.value)}
+  refresh()
+ };
+ function submit(z){
+  if(!form.reportValidity()||!p)return;
+  for(const block of fields.querySelectorAll('.measure281')){
+   if([...block.querySelectorAll('input')].some(el=>el.value)){
+    try{addSize(block);toast('Ukuran ditambahkan. Cek pilihan lalu lanjutkan.')}catch(err){toast(err.message)}
+    return
+   }
+  }
+  const f=new FormData(form),names=f.getAll('combo');if(!names.length)return toast('Pilih kombinasi dulu.');
+  const rows=names.map(label=>({p,label,loc:clean272(f.get('loc')),min:+f.get('min')}));
+  if(z&&leader())return saveVariants(rows);
+  const d=draft272();
+  if(d.edit>=0||d.form?.label||String(d.form?.qty??''))return quick272('Selesaikan isian sebelumnya dulu.');
+  const base=rows.map(x=>({name:p.name,label:x.label,location:x.loc,min:x.min,category:p.category}));
+  if(base.length===1){d.form=base[0];store272();quick272();$('#f272qty').focus();return}
+  count281(base)
+ }
+ form.onsubmit=e=>{e.preventDefault();submit(false)};
+ if(zero)zero.onclick=()=>submit(true);
+ draw()
+}
+function count281(items){
+ const d=draft272();
+ sheet('Hitung per varian',`<div class="who"><b>${esc(items[0].name)}</b><small>Isi 0 jika habis. Lewati yang belum dihitung dengan mengosongkan kolom.</small></div>
+ <form id="batch281">${items.map((x,i)=>`<label class="row line qty281"><span>${esc(x.label)}</span><input name="q${i}" inputmode="numeric" placeholder="pcs" maxlength="9"></label>`).join('')}
+ <button class="primary wide">Tambahkan ke draf</button></form>`);
+ $('#batch281').onsubmit=e=>{
+  e.preventDefault();const f=new FormData(e.target);
+  try{
+   const fresh=items.map((x,i)=>({...x,qty:f.get('q'+i).trim()})).filter(x=>x.qty!=='').map(normal272);
+   if(!fresh.length)throw Error('Isi minimal satu jumlah fisik.');
+   const next=d.rows.concat(fresh);check272(next);d.rows=next;store272(true);preview272(fresh.length+' varian ditambahkan.')
+  }catch(err){toast(err.message)}
+ }
+}
+
+
+function all281(){
+ const map=new Map();
+ for(const n of [...products.map(p=>p.name),...draft272().rows.map(x=>x.name),...Object.keys(types28)]){
+  if(n&&!map.has(key272(n)))map.set(key272(n),n)
+ }
+ return [...map.values()]
+}
+function noVariant281(){
+ if(ui.favOnly||ui.filter!=='Semua')return '';
+ const active=new Set([...byId.values()].filter(v=>!isBucket27(v)).map(v=>v.product_id));
+ const empty=products.filter(p=>!active.has(p.id)&&matches(p.name+' '+p.category,ui.q));
+ if(!empty.length)return '';
+ return `<div class="list empty281">${empty.slice(0,ui.limit).map(p=>`<button class="item" data-map28="${esc(p.name)}"><span class="tile blue">${ico('box')}</span><span class="grow"><b>${esc(p.name)}</b><small>Belum ada SKU · ${join(...p.attrs281)}</small></span>${ico('right')}</button>`).join('')}</div>`
+}
+function linked281(v){
+ if(!v.part281)return;
+ return vs.find(x=>x.sku===v.part281&&v.product_id!==x.product_id&&!x.part281&&!info28(x).body)
+}
+function available281(v,detail){
+ const c=linked281(v),text=c?'Siap jual · '+N(Math.min(+v.stock,+c.stock))+' set':'Komponen tidak aktif';
+ if(!detail)return `<small class="availability28">${text}</small>`;
+ return `<div class="stock28"><b>${text}</b>${c?`<button class="row line" data-detail="${c.id}"><span>${join(c.name,info28(c).label)}</span><b>${N(c.stock)} pcs</b></button><small>Otomatis keluar 1 pcs per unit. Stok komponen dipakai bersama.</small>`:'<small>Periksa komponen di Edit produk sebelum transaksi keluar.</small>'}</div>`
+}
+
+
 function saveVariants(rows){
  try{const seen=new Set([...byId.values()].map(key28));for(const x of rows){
   const v={name:x.p.name,label:x.label};validate28(v);
@@ -1339,7 +1564,7 @@ function groups26(rows){
  <div class="groups26">${list.slice(0,ui.limit).map(a=>{
   const v=a[0],low=a.filter(x=>status(x)!=='Tersedia').length;
   return `<details class="list" data-family="${esc(v.product_id)}"><summary class="item"><span class="tile blue">${ico('batch')}</span><span class="grow"><b>${esc(v.name)}</b><small>${a.length} varian${low?` · <span class="amber">${low} perlu dicek</span>`:''}</small></span><b>${units(a)} <em>unit</em></b>${ico('right')}</summary><div></div></details>`
- }).join('')||empty('Tidak ada produk yang cocok.')}</div>`+more(list)
+ }).join('')||(noVariant281()?'':empty('Tidak ada produk yang cocok.'))}</div>`+more(list)
 }
 $('#content').addEventListener('toggle',e=>{
  const el=e.target;
@@ -1893,7 +2118,7 @@ async function timeline27(v){
  next.onclick=more;await more()
 }
 const undoReason27=(m,v)=>{
- if((m.note||'').startsWith('[SF28:'))return 'Transaksi berpasangan. Koreksi semua SKU terkait lewat opname agar badan dan tutup tetap sesuai.';
+ if((m.note||'').startsWith('[SF28:'))return 'Transaksi berpasangan. Koreksi semua SKU terkait lewat opname agar stok dan komponen tetap sesuai.';
  if(!leader())return 'Pembatalan di aplikasi tersedia untuk leader.';
  if(!v||v.archived_at)return 'Pulihkan SKU dari arsip lebih dulu.';
  if(!m.id||event27(m)||isBucket27(v)||!['IN','OUT'].includes(m.kind))return 'Hanya transaksi masuk atau keluar biasa yang bisa dibatalkan.';
@@ -2208,8 +2433,8 @@ async function load(auto=false){
   const [p,v,m,c,t,pending]=await Promise.all([listAll('products','id'),listAll('variants','sku'),db.from('stock_movements').select('*').order('created_at',{ascending:false}).limit(200),db.from('stock_counts').select('*').neq('status','pending').order('counted_at',{ascending:false}).limit(200),db.from('profiles').select('user_id,display_name'),listAll('stock_counts','id','pending')]);
   if(n!==request||(auto&&(ui.bulk||dialog.open)))return;
   for(const result of [m,c,t])if(result.error)throw result.error;
-  products=p.sort((a,b)=>a.name.localeCompare(b.name,'id'));const map=new Map(p.map(a=>[a.id,a]));
-  vs=v.map(a=>{const product=map.get(a.product_id);return {...a,name:product?.name||'Produk',category:product?.category||'',index:[a.sku,a.label,places(a),product?.name,product?.category].join(' ')}});
+  products=p.map(product281).sort((a,b)=>a.name.localeCompare(b.name,'id'));const map=new Map(products.map(a=>[a.id,a]));
+  vs=v.map(a=>{const product=map.get(a.product_id);return {...a,attrs281:product?.attrs281,part281:product?.part281,raw281:product?.raw281,name:product?.name||'Produk',category:product?.category||'',index:[a.sku,a.label,places(a),product?.name,product?.category].join(' ')}});
   inventory27(vs);byId=new Map(vs.map(a=>[a.id,a]));vs=vs.filter(a=>!a.archived_at&&!isBucket27(a));remember27(m.data);moves=m.data.filter(visible27);counts=pending.sort((a,b)=>b.counted_at.localeCompare(a.counted_at)).concat(c.data);names=new Map(t.data.map(a=>[a.user_id,a.display_name]));
   stamp=new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB';
   $('#network').hidden=true;syncBell25();void forecast27();void signal272();
@@ -2580,6 +2805,7 @@ function info28(v){
 }
 function key28(v){
  let n=key272(v.name),l=key272(read28(v.label).label);
+ if(cable281(n))l=l.replace(/(\d)[,.](\d)/g,'$1.$2').replace(/\s*mm\s*[x×*]\s*/gi,'mm×').replace(/\s*mm\b/g,'mm').replace(/\s*\/\s*/g,'/');
  if(n==='ks')n='kabel spiral';
  if(n==='cupang')n='toples cupang';
  if(n==='toples cupang')l=l.replace(/ (?:pakai|tanpa) tutup$/,'');
@@ -2611,7 +2837,7 @@ function lids28(type){
 }
 const desc28=t=>t==='cup'?'datar merah':t;
 function avail28(v,detail=false){
- const p=info28(v);if(!p.body)return '';
+ if(v.part281)return available281(v,detail);const p=info28(v);if(!p.body)return '';
  const lids=lids28(p.body),num=lids.reduce((a,c)=>a+Number(c.stock),0),cup=p.body==='cup';
  const title=cup?'Dengan tutup':'Siap jual';
  const brief=lids.length?title+' · '+N(Math.min(num,v.stock))+' set':'Tutup '+desc28(p.body)+' belum dihitung';
@@ -2630,6 +2856,10 @@ function chosen28(v){
 function line28(v){
  const p=info28(v),choice=chosen28(v),cup=p.body==='cup';
  let html=p.size?`<button class="text packBtn28" data-pack28="${v.id}">${ico('box')} Hitung ${p.unit} · ${N(p.size)} pcs</button>`:'';
+ if(v.part281&&ui.kind==='OUT'){
+  const c=linked281(v);
+  return html+'<small class="availability28">'+(c?'Termasuk 1 × '+join(c.name,info28(c).label)+' per unit':'Komponen tidak aktif')+'</small>'
+ }
  if(!p.body||ui.kind==='IN'&&!p.kit)return html;
  const stock=lids28(p.body);
  if(ui.kind==='IN')html+='<div class="stock28"><b>Termasuk tutup datar merah</b><small>Otomatis masuk 1 tutup per toples dari pabrik.</small></div>';
@@ -2641,6 +2871,11 @@ function links28(strict){
  const linked=new Map();
  for(const [id,n] of entries()){
   const x=find(id),c=chosen28(x),p=info28(x);
+  if(x.part281&&ui.kind==='OUT'){
+   const part=linked281(x);
+   if(!part||!qtyOK26(+n)){if(strict)throw Error('Periksa jumlah dan komponen untuk '+x.sku+'.');continue}
+   linked.set(part.id,(linked.get(part.id)||0)+Number(n));continue
+  }
   if(c==='none'&&!(p.body&&ui.kind==='OUT'&&p.body!=='cup'))continue;
   if(!c||!find(c)||!p.body||!vs.some(a=>a.id===c)||info28(find(c)).cap!==p.body){
    if(strict)throw Error('Pilih atau hitung tutup '+desc28(p.body)+' untuk '+x.sku+'.');continue
@@ -2653,17 +2888,17 @@ function links28(strict){
 function extras28(){
  const a=[...links28(false)];
  if(!a.length)return '';
- return `<div class="stock28"><b>${ui.kind==='IN'?'Tutup ikut masuk':'Tutup ikut keluar'}</b><small>Jumlah ini ditambahkan otomatis.</small>${a.map(([id,n])=>{
+ return `<div class="stock28"><b>${ui.kind==='IN'?'Komponen ikut masuk':'Komponen ikut keluar'}</b><small>Jumlah ini ditambahkan otomatis.</small>${a.map(([id,n])=>{
   const v=find(id),other=+ui.cart[id]||0;
-  return `<div class="row line"><span>${esc(info28(v).label)}<small>${other?N(n)+' set + '+N(other)+' terpisah':'Stok '+N(v.stock)+' pcs'}</small></span><b class="${ui.kind==='OUT'&&v.stock<n+other?'red':''}">${N(n+other)} pcs</b></div>${other?'':transactionZone(v)}`
+  return `<div class="row line"><span>${join(v.name,info28(v).label)}<small>${other?N(n)+' set + '+N(other)+' terpisah':'Stok '+N(v.stock)+' pcs'}</small></span><b class="${ui.kind==='OUT'&&v.stock<n+other?'red':''}">${N(n+other)} pcs</b></div>${other?'':transactionZone(v)}`
  }).join('')}</div>`
 }
 function plan28(){
  const links=links28(true),rows=new Map(entries());
  for(const [k,q] of links){
-  if(rows.has(k)&&!qtyOK26(+rows.get(k)))throw Error('Cek jumlah tutup yang dipesan terpisah.');
+  if(rows.has(k)&&!qtyOK26(+rows.get(k)))throw Error('Cek jumlah komponen yang dipesan terpisah.');
   rows.set(k,+(rows.get(k)||0)+q);
-  if(ui.kind==='OUT'&&rows.get(k)>find(k).stock)throw Error('Tutup '+info28(find(k)).label+' dibutuhkan '+N(rows.get(k))+' pcs. Tersedia '+N(find(k).stock)+' pcs.')
+  if(ui.kind==='OUT'&&rows.get(k)>find(k).stock)throw Error(find(k).name+' '+info28(find(k)).label+' dibutuhkan '+N(rows.get(k))+' pcs. Tersedia '+N(find(k).stock)+' pcs.')
  }
  return {items:[...rows].map(([id,n])=>prepareItem(id,n)),paired:links.size>0}
 }
@@ -2683,7 +2918,8 @@ function convert28(v){
 
 
 function shape28(name){
- const list=types28[name]||[],index=new Map(),draft=new Map();
+ const preset=Object.keys(types28).find(t=>key272(t)===key272(name));
+ const list=preset?types28[preset]:[],index=new Map(),draft=new Map();
  for(const x of vs)index.set(key28(x),x);
  for(const x of draft272().rows)draft.set(key28(x),x);
  const seen=new Set();
@@ -2691,24 +2927,41 @@ function shape28(name){
   const key=key28({name,label});seen.add(key);
   return {label,live:index.get(key),draft:draft.get(key)}
  });
- for(const [key,x] of [...index,...draft])if(!seen.has(key)&&JSON.parse(key)[0]===key272(name)){
+ for(const [key,x] of [...index,...draft])if(!seen.has(key)&&key272(x.name)===key272(name)){
   seen.add(key);rows.push({label:info28(x).label,live:index.get(key),draft:draft.get(key)})
  }
  return rows
 }
 function map28(name=''){
- const all=Object.keys(types28);
- if(!all.includes(name))name='Botol';
+ const all=all281();
+ name=all.find(n=>key272(n)===key272(name||ui.lastParent281))||all.find(n=>key272(n)==='botol')||all[0];
+ ui.lastParent281=name;
+ const parent=products.find(p=>key272(p.name)===key272(name)),preset=Object.keys(types28).find(n=>key272(n)===key272(name));
+ const extras=!!parent&&!['Tutup Botol','Tutup Cupang','Pot Lulur','Botol','Toples Cupang'].includes(preset);
+
  const rows=shape28(name),done=rows.filter(x=>x.live).length;
  const hints={'Botol':'Mulut lebar memakai tutup besar. Botol lainnya wajib memakai tutup kecil.','Toples Cupang':'Hitung badan saja. Catat semua tutup merah secara terpisah, termasuk yang terpasang.','Tutup Cupang':'Hitung tutup terpasang dan lepas satu kali saja.','Tutup Botol':'Hitung per ukuran dan warna. Tutup juga bisa dijual satuan.','Pot Lulur':'Hitung beserta tutup. Glossy hanya tersedia dalam warna putih.'};
- sheet('Peta varian',`<div class="hero28"><small>Stok awal · ${done} dari ${rows.length} tercatat</small>
- <select aria-label="Produk induk" id="parent28">${all.map(x=>`<option ${x===name?'selected':''}>${x}</option>`).join('')}</select>
- <div class="meter28"><i style="width:${100*done/rows.length}%"></i></div><small>${hints[name]||'Pilih varian yang ada di gudang, lalu isi jumlah fisiknya.'}</small></div>
+ sheet('Peta varian',`${all.length>12?search('Cari produk induk','','findParent281'):''}<div class="hero28"><small>${rows.length?done+" dari "+rows.length+" varian tercatat":"Produk induk · Belum ada SKU"}</small>
+ <select aria-label="Produk induk" id="parent28">${all.map(x=>`<option ${x===name?'selected':''}>${esc(x)}</option>`).join('')}</select>
+ <div class="meter28"><i style="width:${100*done/(rows.length||1)}%"></i></div><small>${hints[preset]||(parent?join(...parent.attrs281):'Pilih varian yang ada di gudang, lalu isi jumlah fisiknya.')}</small></div>
+ ${extras?`<button class="primary wide" id="build281">${ico('plus')} Tambah varian</button>`:''}
+ ${!rows.length?'<div class="no281"><b>Produk sudah tersimpan</b><small>Tambahkan varian sekarang atau nanti. Stok belum berubah.</small></div>':''}
  <div class="choices28">${rows.map(({label,live,draft},i)=>`<button class="row line" data-row28="${i}"><span class="grow"><b>${esc(label)}</b><small class="${live?tone(live):draft?'blue':''}">${live?join(live.sku,status(live)):draft?'Draf di HP ini':'Belum dihitung'}</small></span>${live||draft?'<b>'+N(live?live.stock:draft.qty)+' pcs</b>':'<span class="add28">'+ico('plus')+'</span>'}${ico('right')}</button>`).join('')}</div>
- ${!['Tutup Botol','Tutup Cupang','Pot Lulur'].includes(name)?'<button class="soft wide" id="custom28">+ Varian lain</button>':''}
+ ${!extras&&!['Tutup Botol','Tutup Cupang','Pot Lulur'].includes(preset)?'<button class="soft wide" id="custom28">+ Varian lain</button>':''}
  <button class="text wide" data-open272="draft">Tinjau draf · ${draft272().rows.length} varian</button>
  <small>Daftar ini berisi pilihan varian. Yang belum dihitung tidak masuk stok atau laporan. Cek kiriman tim sebelum menghitung ulang.</small>`);
+ if($('#build281'))$('#build281').onclick=()=>variantForm(parent.id);
  $('#parent28').onchange=e=>map28(e.target.value);
+ if($('#findParent281')){
+  const input=$('#findParent281');
+  input.parentElement.insertAdjacentHTML('afterend','<div id="found281"></div>');
+  input.oninput=()=>{
+   const q=input.value.trim(),found=$('#found281');
+   if(!q){found.innerHTML='';return}
+   const list=all.filter(n=>matches(n,q));
+   found.innerHTML=list.slice(0,8).map(n=>`<button class="row line" style="width:100%;text-align:left" data-map28="${esc(n)}"><span>${esc(n)}</span>${ico('right')}</button>`).join('')||'<small>Produk tidak ditemukan.</small>'
+  }
+ }
  const start=(label,draft)=>{
   const d=draft272();
   if(d.edit>=0||d.form?.label||String(d.form?.qty??''))return quick272('Selesaikan isian sebelumnya atau kosongkan varian dan jumlah dulu.');
@@ -2720,7 +2973,7 @@ function map28(name=''){
  for(const b of document.querySelectorAll('[data-row28]'))b.onclick=()=>{
   const x=rows[+b.dataset.row28];if(x.live)return detail(x.live);start(x.label,x.draft)
  };
- if($('#custom28'))$('#custom28').onclick=()=>build28(name,start)
+ if($('#custom28'))$('#custom28').onclick=()=>preset?build28(preset,start):start('')
 }
 function packFields28(p){
  return `<details class="prefs28" ${p.size?'open':''}><summary>Kemasan per varian ${p.size?'· '+N(p.size)+' pcs':''}</summary>

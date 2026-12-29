@@ -656,3 +656,40 @@ dialog[open]{animation:rise .2s}
 #extras28 .line{padding-inline:0}
 #extras28 select{background-color:var(--paper);color:var(--fg)}
 
+
+.settings281,.no281,.measure281{border-radius:18px;padding:14px;background:var(--soft);margin:14px 0}
+.settings281>.row{min-height:36px}
+.settings281>.row b{font-size:15px}
+#attrs281>.row{margin:7px 0;gap:8px}
+#attrs281 input,.measure281 input,.settings281 select{margin:0;background:var(--paper);min-width:0}
+#attrs281 .icon{flex:0 0 38px;width:38px;height:38px;color:var(--muted)}
+.settings281 details{padding-top:12px;border-top:1px solid var(--line);margin-top:12px}
+.settings281 summary{font-weight:bold;font-size:14px;color:var(--brand);cursor:pointer}
+#variant .field281>label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px}
+#variant .measure281{margin:6px 0 8px;padding:12px}
+.measure281 label{margin:0;font-size:13px;min-width:0}
+.measure281 input{margin-top:6px}
+.measure281 .soft{margin:10px 0 0;min-height:42px}
+#variant .entry281{display:block;min-height:48px;max-height:136px;padding:11px 12px;resize:none;line-height:1.45}
+#variant>.field281, #fields281{margin:8px 0}
+#variant .pick281{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.pick281 button{background:var(--pale);border-radius:11px;font-size:13px;padding:7px 10px;color:var(--brand);max-width:100%}
+#combos:not(:empty){margin:14px 0;padding:10px 13px;border-radius:16px;background:var(--soft)}
+#combos>.row{font-size:14px}
+#combos .text{font-size:12px;padding-inline:0}
+#combos .option{border-top:1px solid var(--line);font-size:14px;min-height:46px}
+#combos .option input{flex:0 0 20px}
+#combos .option input:disabled+span{color:var(--muted)}
+#batch281 .qty281{display:flex;gap:10px;font-size:14px;margin:3px 0}
+.qty281 input{flex:0 0 87px;width:87px;text-align:right;margin:0}
+.empty281{margin:10px 0}
+.no281{text-align:center;padding:20px}
+.no281 small{margin-top:6px}
+#variant .wide+#zero281{margin-top:8px}
+#product>.wide+small,#variant>.wide+small{margin:10px 0}
+dialog{overflow-y:auto;overflow-x:hidden}
+#combos .option input{margin-right:8px}
+#combos .option{gap:0}
+#findParent281{margin-bottom:10px}
+#variant .measure281 .soft{display:flex;justify-content:center}
+#variant .measure281 input:invalid{border-color:var(--red)}
