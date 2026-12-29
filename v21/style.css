@@ -630,3 +630,29 @@ dialog[open]{animation:rise .2s}
  #quick272 summary{padding:10px 0}
  .chips272 button{min-height:40px}
 }
+
+.stock28,.hero28{padding:14px 16px;margin:12px 0;border-radius:18px;background:var(--pale);color:var(--brand);text-align:left}
+.stock28 small,.availability28{color:var(--brand);margin-top:3px}
+.stock28 .line,.choices28 .line{width:100%;text-align:left;min-height:52px;color:var(--fg);font-size:14px}
+.stock28 .line{border-color:var(--line)}
+.stock28 .text{margin-top:5px;padding-bottom:0}
+.hero28{background:linear-gradient(120deg,#205fec,#1c40ba);color:white;margin-top:2px}
+.hero28 small{color:#f5f9ff;font-size:13px}
+.hero28 select{font-weight:700;font-size:19px;color:white;background:#ffffff17;border-color:#ffffff50;margin:10px 0 4px}
+.hero28 option{background:var(--paper);color:var(--fg)}
+.meter28{height:5px;border-radius:6px;background:#101b5c66;margin:10px 0 14px;overflow:hidden}
+.meter28 i{height:100%;background:#94f0cf;display:block}
+.mapBtn28{margin:4px 0 14px;padding:10px 14px}
+.choices28 .line{padding:10px 4px;gap:10px}
+.choices28 .line>svg{width:16px;color:var(--muted)}
+.add28{padding:5px 7px;border-radius:11px;background:var(--pale);color:var(--brand)}
+.prefs28{margin:12px 0 6px;padding:11px 13px;border-radius:15px;background:var(--soft)}
+.prefs28 summary,.packBtn28{font-size:14px;font-weight:700;color:var(--brand);cursor:pointer}
+.prefs28 input,.prefs28 select{background:var(--paper)}
+.prefs28 label{margin:9px 0}
+.packBtn28{margin-top:9px}
+#extras28:empty{display:none}
+#extras28 .stock28{color:var(--brand)}
+#extras28 .line{padding-inline:0}
+#extras28 select{background-color:var(--paper);color:var(--fg)}
+
