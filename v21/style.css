@@ -551,3 +551,25 @@ dialog[open]{animation:rise .2s}
 #body .shortcuts27 button{font-size:13px}
 #body .holdLink27 span{flex:1}
 @media(max-width:360px){#body .shortcuts27 button{font-size:12px}.tools26 button{font-size:12px}}
+
+/* 2.7.1 · Team access */
+.loginHint271{margin:7px 2px 0;font-size:12px}
+.hero271{display:flex;align-items:center;justify-content:space-between;padding:16px;gap:10px;background:var(--pale);border-radius:18px;margin:6px 0 16px}
+.hero271 strong{font-size:27px;letter-spacing:-.5px;display:block;line-height:1.2;margin-top:4px}
+.hero271 em{font-size:13px;color:var(--muted)}
+.roster271 .item,#last271 .item{padding:15px 0}
+.roster271 .item>svg{width:17px;color:var(--muted)}
+.roster271 .item>small{font-size:12px;font-weight:bold}
+.roster271 .item>.tile{font-size:17px;font-weight:bold}
+#last271 .tile{display:none}
+#last271{max-height:33vh;overflow:auto}
+#body .disable271{background:var(--blush);color:var(--red)}
+.step271{border-radius:16px;background:var(--soft);padding:15px;margin-top:12px}
+.step271 p{margin:6px 0;font-size:13px}
+.step271 .pair{margin-top:12px}
+.step271 .soft{background:var(--paper);display:flex;align-items:center;justify-content:center;font-weight:bold;padding:8px 2px;font-size:14px;text-decoration:none}
+.step271 svg{width:17px}
+.success271{background:var(--mint);color:var(--green);padding:12px 16px;border-radius:14px}
+#profile271 .who{margin-top:18px}
+#profile271 input,#change271 input,#device271 input{background:var(--soft)}
+@media(max-width:360px){.roster271 .item{gap:6px}.hero271{padding:13px}.step271 .soft{font-size:13px}}

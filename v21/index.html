@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f6fb">
-<title>StockFlow 2.7 · Gudang</title>
+<title>StockFlow 2.7.1 · Gudang</title>
 <meta name="description" content="Cek stok per varian, catat barang masuk dan keluar, serta ajukan restock bersama tim gudang.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="id_ID">
@@ -25,7 +25,7 @@
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=270">
+<link rel="stylesheet" href="style.css?v=271">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('sf-theme')||'light'}catch{}</script>
 </head>
 <body>
@@ -36,14 +36,15 @@
   <div class="scene">
    <div class="brand"><img src="icon.svg" alt="">StockFlow</div>
    <img class="art" src="depot.svg" alt="">
-   <div class="sceneText">Inventori gudang <span>v2.7</span></div>
+   <div class="sceneText">Inventori gudang <span>v2.7.1</span></div>
   </div>
   <div class="loginBody">
    <h1>Selamat datang</h1>
    <p>Masuk untuk mengelola stok gudang.</p>
    <form id="login">
-    <label for="email">Email</label>
-    <div class="input"><i data-icon="mail"></i><input id="email" type="email" name="email" autocomplete="username" placeholder="nama@email.com" required></div>
+    <label for="email">Username atau email</label>
+    <div class="input"><i data-icon="person"></i><input id="email" type="text" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" autocorrect="off" placeholder="Masukkan username" required></div>
+    <small class="loginHint271">Akun lama tetap bisa masuk dengan email.</small>
     <label for="pass">Kata sandi</label>
     <div class="input"><i data-icon="lock"></i><input id="pass" name="password" type="password" required autocomplete="current-password" placeholder="Masukkan kata sandi"><button type="button" class="icon" id="eye" aria-label="Tampilkan kata sandi"><i data-icon="eye"></i></button></div>
     <button disabled type="submit" class="primary wide"><span>Masuk</span><i data-icon="arrow"></i></button>
@@ -73,5 +74,5 @@
 <script src="JsBarcode.code128.min.js"></script>
 <script src="../v2/config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=270"></script>
+<script src="app.js?v=271"></script>
 </body></html>

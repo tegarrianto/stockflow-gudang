@@ -1,6 +1,8 @@
 'use strict';
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+ person:'M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+ team:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2m10-14a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m2 4a5 5 0 0 1 4 5v1',
  star:'M12 2l3.05 6.24 6.89 1-4.98 4.85 1.17 6.85L12 17.7 5.87 21l1.17-6.91-4.98-4.85 6.89-1z',
  share:'M18 2a3 3 0 1 0 .001 6A3 3 0 0 0 18 2M18 16a3 3 0 1 0 .001 6A3 3 0 0 0 18 16M5 9a3 3 0 1 0 .001 6A3 3 0 0 0 5 9M8 11l7-4M8 13l7 4',
  graph:'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
@@ -62,7 +64,10 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.7</small></div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.7.1</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ ${leader()?menu('team','Manajemen tim','data-team271'):''}
+ ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
+ ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
  ${menu(dark?'sun':'moon',dark?'Gunakan tema terang':'Gunakan tema gelap','data-theme-switch')}
  ${menu('graph','Laporan stok dan tim','data-report="balance"')}
  ${menu('down','Ekspor stok CSV','data-export')}
@@ -1708,6 +1713,14 @@ document.addEventListener('click',e=>{
  const d=b.dataset,k=Object.keys(d)[0],v=d[k];
  switch(k){
  case 'go':go(v);break;
+ case 'team271':team271();break;
+ case 'setup271':teamSetup271();break;
+ case 'pass271':password271();break;
+ case 'device271':shortcut271();break;
+ case 'member271':member271(v);break;
+ case 'switch271':status271(v);break;
+ case 'edit271':profileForm271(v);break;
+ case 'create271':profileForm271();break;
   case 'star':star27(v);break;
  case 'favList':go('box');ui.favOnly=true;render();break;
  case 'favorites':ui.favOnly=!ui.favOnly;ui.limit=40;render();break;
@@ -1789,7 +1802,7 @@ document.addEventListener('click',e=>{
  }
  if(b.id==='review')review();
  if(b.id==='account')account();
- if(b.id==='refresh'){if(ui.page==='report')fetch25();load().catch(()=>toast('Gagal memperbarui stok.'))}
+ if(b.id==='refresh'){void checkAccess271();if(ui.page==='report')fetch25();load().catch(()=>toast('Gagal memperbarui stok.'))}
 });
 async function rpc(name,args){const r=await db.rpc(name,args);if(r.error)throw r.error;return r.data}
 async function run(fn){
@@ -1864,9 +1877,237 @@ async function checkAuthService(origin, key) {
     label.textContent = 'Koneksi belum terverifikasi. Coba masuk atau muat ulang.';
   } finally { clearTimeout(timer); }
 }
+// StockFlow 2.7.1. Passwords are passed to Supabase only. Login by email remains available.
+const username271=s=>/^[a-z0-9][a-z0-9._-]{2,23}$/.test(s);
+const norm271=x=>String(x||'').trim().toLowerCase();
+const aliasKey271=()=> 'sf271-device-'+new URL(window.STOCKFLOW_CONFIG.url).hostname;
+function device271(){
+ try{return JSON.parse(localStorage.getItem(aliasKey271())||'null')}catch{return null}
+}
+const messages271={
+ login:'Username atau kata sandi salah, akun tidak aktif, atau terlalu banyak percobaan. Coba lagi dalam 5 menit.',
+ access:'Akses leader diperlukan. Muat ulang halaman.',
+ duplicate:'Username sudah dipakai. Pilih yang lain.',
+ invalid:'Periksa data yang diisi.',password:'Pilih kata sandi yang lebih kuat, minimal 10 karakter dan maksimal 72 byte.',
+ conflict:'Data atau akses berubah. Buka ulang daftar anggota.',
+ limit:'Terlalu banyak percobaan. Coba lagi nanti.',
+ schema:'Manajemen tim belum aktif. Gunakan email lama atau hubungi leader.',
+ create:'Akun belum bisa dibuat. Periksa aturan kata sandi Supabase.',
+ save:'Status belum terkonfirmasi. Periksa daftar tim sebelum mengulang.',
+ network:'Koneksi layanan tim bermasalah. Periksa jaringan atau masuk dengan email lama.'
+};
+function error271(k){return Object.assign(Error(messages271[k]||messages271.network),{sf271:true,code271:k})}
+async function teamCall271(body){
+ const cfg=window.STOCKFLOW_CONFIG,headers={'Content-Type':'application/json',apikey:cfg.anonKey.trim()};
+ if(body.action==='create'||body.action==='edit'){
+  if(!leader())throw error271('access');
+  const {data,error}=await db.auth.getSession();
+  if(error||!data.session?.access_token||user?.id!==data.session.user.id)throw error271('access');
+  headers.Authorization='Bearer '+data.session.access_token
+ }
+ const token=new AbortController(),timer=setTimeout(()=>token.abort(),body.action==='ping'?7000:25000);
+ try{
+  const res=await fetch(projectOrigin(cfg.url)+'/functions/v1/stockflow-team',{method:'POST',headers,body:JSON.stringify(body),credentials:'omit',redirect:'error',cache:'no-store',signal:token.signal});
+  let data={};try{data=await res.json()}catch{}
+  if(res.status===404||res.status===401&&data.error!=='login')throw error271('schema');
+  if(res.status===429)throw error271('limit');
+  if(!res.ok||data.error)throw error271(Object.prototype.hasOwnProperty.call(messages271,data.error)?data.error:'network');
+  return data
+ }catch(e){if(e.sf271)throw e;throw error271(body.action==='create'||body.action==='edit'?'save':'network')}
+ finally{clearTimeout(timer)}
+}
+async function login271(raw,password){
+ const key=raw.trim(),username=norm271(key);
+ const direct=email=>db.auth.signInWithPassword({email,password});
+ if(key.includes('@'))return direct(key);
+ if(!username271(username))throw Object.assign(Error('Masukkan username 3–24 karakter atau email akun lama.'),{sf271:true});
+ const remembered=device271();
+ if(remembered?.username===username&&remembered.email){
+  // A device shortcut never takes precedence over the project's username service.
+  try{
+   if(!(await teamCall271({action:'ping'})).ready)return direct(remembered.email)
+  }catch(e){if(e.code271==='schema'||e.code271==='network')return direct(remembered.email);throw e}
+ }
+ const result=await teamCall271({action:'login',username,password});
+ if(!result.access_token||!result.refresh_token)throw error271('schema');
+ return db.auth.setSession({access_token:result.access_token,refresh_token:result.refresh_token})
+}
+const nameInput271=(v='')=>`<label>Username<input name="handle" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="contoh.andi" value="${esc(v||'')}" maxlength="24" required></label><small>3–24 karakter. Awali dengan huruf atau angka. Boleh pakai titik, garis bawah, atau tanda hubung.</small>`;
+function shortcut271(){
+ if(!user?.email||role.sf_username)return;
+ const item=device271(),mine=item?.email===user.email;
+ sheet('Username di HP ini',`<p>Selama login tim belum aktif, gunakan nama pendek untuk masuk ke akun email lama di browser ini.</p>
+ <form id="device271">${nameInput271(mine?item.username:'')}
+ <p>Browser menyimpan username dan email akunmu di perangkat ini. Kata sandi tetap harus diketik. Gunakan hanya di HP pribadi.</p>
+ ${item&&!mine?'<p>Jika disimpan, pintasan akun lain di browser ini akan diganti.</p>':''}
+ <button class="primary wide">Simpan di HP ini</button></form>
+ ${mine?'<button class="text wide" id="forget271">Hapus pintasan</button>':''}`);
+ $('#device271').onsubmit=e=>{
+  e.preventDefault();const username=norm271(e.target.elements.handle.value);
+  if(!username271(username))return toast('Cek format username.');
+  try{localStorage.setItem(aliasKey271(),JSON.stringify({email:user.email,username}));closeSheet();toast('Pintasan login tersimpan di perangkat ini.')}catch{toast('Penyimpanan browser tidak tersedia.')}
+ };
+ if($('#forget271'))$('#forget271').onclick=()=>{localStorage.removeItem(aliasKey271());account()}
+}
+function teamSetup271(){
+ if(!leader())return;
+ const root='https://supabase.com/dashboard/project/'+new URL(window.STOCKFLOW_CONFIG.url).hostname.split('.')[0];
+ const step=(i,title,desc,url,file,button)=>`<section class="step271"><b>${i}. ${title}</b><p>${desc}</p><div class="pair"><button class="soft" data-code271="${file}">Salin kode</button><a class="soft" href="${root+url}" target="_blank" rel="noopener noreferrer">${button} ${ico('arrow')}</a></div></section>`;
+ sheet('Aktifkan tim',`<button class="text" data-team271>‹ Daftar anggota</button>
+ <p>Satu kali untuk proyek Supabase gudang. Masuk dengan akun pemilik proyek. Jangan tempel kunci admin di aplikasi.</p>
+ ${step(1,'Siapkan database','Tempel SQL di kueri baru, lalu tekan Run. Akun lama tetap aktif.','/sql/new','stockflow-2.7.1.sql','SQL Editor')}
+ ${step(2,'Pasang layanan akun','Pilih Deploy a new function → Via Editor. Beri nama <strong>stockflow-team</strong>, ganti isi index.ts dengan kode ini, lalu deploy.','/functions','stockflow-team.ts','Functions')}
+ <div class="step271"><b>3. Periksa login</b><p>Di pengaturan fungsi <strong>stockflow-team</strong> saja, pastikan “Verify JWT with legacy secret” nonaktif agar halaman masuk bisa menghubunginya. Kode fungsi memeriksa sesi dan peran leader untuk perubahan akun.</p></div>
+ <button class="primary wide" data-team271>${ico('refresh')} Cek aktivasi</button>`);
+ for(const b of document.querySelectorAll('[data-code271]'))b.onclick=async()=>{
+  b.disabled=true;
+  try{
+   const response=await fetch('./'+b.dataset.code271+'?v=271',{cache:'no-store'}),text=await response.text();
+   if(!response.ok||!(/^(--|\/\/) StockFlow 2\.7\.1 \|/.test(text)))throw Error();
+   if(!b.isConnected)return;
+   try{await navigator.clipboard.writeText(text);b.textContent='Tersalin ✓'}
+   catch{sheet('Salin kode',`<p>Tekan lama teks, pilih semua, lalu salin.</p><textarea id="code271" rows="8" readonly></textarea><button class="soft wide" data-setup271>Kembali</button>`);$('#code271').value=text;$('#code271').select()}
+  }catch{toast('Kode belum termuat. Muat ulang dan coba lagi.')}
+  finally{b.disabled=false}
+ }
+}
+async function team271(message=''){
+ if(!leader())return;
+ sheet('Manajemen tim','<div id="list271"><p>Memuat anggota…</p></div>');
+ const el=$('#list271');
+ try{
+  const resp=await db.from('profiles').select('*').order('display_name');
+  if(!el.isConnected)return;
+  if(resp.error)throw resp.error;
+  const rows=resp.data,self=rows.find(p=>p.user_id===user?.id);
+  if(!self||self.role!=='leader'||self.sf_active===false){closeSheet();await checkAccess271();return}
+  const schema='sf_version' in self;
+  let ready=false;
+  if(schema)try{ready=!!(await teamCall271({action:'ping'})).ready}catch{}
+  if(!el.isConnected||!leader())return;
+  ui.people271=rows;ui.ready271=ready;
+  role=self;initials271();if(ui.page==='home')render();
+  const active=rows.filter(p=>p.sf_active!==false);
+  el.innerHTML=`${message?`<p class="success271">${esc(message)}</p>`:''}
+  <div class="hero271"><div><small>Anggota aktif</small><strong>${active.length} <em>dari ${rows.length}</em></strong></div>${ready?`<button class="primary small" data-create271>${ico('plus')} Anggota</button>`:'<button class="primary small" data-setup271>Aktifkan tim</button>'}</div>
+  ${!ready?`<p>${schema?'Database siap. Layanan akun belum terhubung.':'Selesaikan aktivasi Supabase untuk membuat akun dan mengatur akses.'} Login email lama tetap bisa dipakai.</p>`:!self.sf_username?'<p>Ketuk namamu untuk membuat username akun lama. Email lama tetap bisa dipakai.</p>':''}
+  <div class="roster271">${rows.map(x=>`<button data-member271="${esc(x.user_id)}" class="item"><span class="tile ${x.role==='leader'?'blue':'violet'}">${esc(x.display_name.slice(0,1).toUpperCase())}</span><span class="grow"><b>${esc(x.display_name)}${x.user_id===user.id?' (kamu)':''}</b><small>${join(x.role==='leader'?'Leader':'Staff',x.sf_username?'@'+x.sf_username:'Login email')}</small></span><small class="${x.sf_active===false?'red':'green'}">${x.sf_active===false?'Nonaktif':'Aktif'}</small>${ico('right')}</button>`).join('')}</div>
+  <button class="soft wide" data-report="team">${ico('graph')} Aktivitas tim</button>
+  <button class="text wide" data-team271>${ico('refresh')} Perbarui daftar</button>`
+ }catch{if(el.isConnected)el.innerHTML='<p>Daftar belum termuat.</p><button class="soft wide" data-team271>Coba lagi</button>'}
+}
+function member271(id){
+ if(!leader())return;
+ const p=ui.people271?.find(p=>p.user_id===id);if(!p)return;
+ const self=id===user.id,active=p.sf_active!==false;
+ sheet('Detail anggota',`<button class="text" data-team271>‹ Semua anggota</button>
+ <div class="who"><h2>${esc(p.display_name)}</h2><small>${join(p.sf_username?'@'+p.sf_username:'Login email',p.role==='leader'?'Leader':'Staff',active?'Aktif':'Nonaktif')}</small></div>
+ ${ui.ready271?`<button class="soft wide" data-edit271="${id}">${ico('edit')} ${self?'Nama & username':'Profil & hak akses'}</button>`:'<button class="text" data-setup271>Aktifkan pengelolaan akun</button>'}
+ <h2 class="sub25">Mutasi terakhir</h2><div id="last271"><p>Memuat…</p></div>
+ <button class="text wide" data-report="team">Laporan aktivitas tim ${ico('right')}</button>
+ ${!self&&ui.ready271?`<button class="soft wide ${active?'disable271':''}" data-switch271="${id}">${active?'Nonaktifkan akses':'Aktifkan kembali'}</button>`:''}`);
+ const el=$('#last271');
+ db.from('stock_movements').select('*').eq('actor_id',id).order('created_at',{ascending:false}).limit(20).then(({data,error})=>{
+  if(!el.isConnected)return;
+  if(error){el.textContent='Aktivitas belum termuat.';return}
+  const rows=data.filter(visible27).slice(0,5);ui.log27=new Map(rows.map(m=>[m.id,m]));
+  el.innerHTML=activity(rows,true)
+ }).catch(()=>{el.textContent='Aktivitas belum termuat.'})
+}
+function saveMember271(body){
+ run(async()=>{
+  const {saved}=await teamCall271(body);
+  if(!saved)throw error271('save');
+  if(!user||!leader())return;
+  await load().catch(()=>{});
+  await team271(body.action==='create'?'Akun staff berhasil dibuat.':body.active?'Perubahan anggota tersimpan.':'Akses dinonaktifkan. Riwayat tetap tersimpan.')
+ })
+}
+function profileForm271(id){
+ if(!leader()||!ui.ready271)return;
+ const p=id?ui.people271.find(m=>m.user_id===id):null;
+ if(id&&!p)return;
+ const self=id===user.id;
+ sheet(p?'Edit anggota':'Tambah anggota',`<button class="text" data-team271>‹ Daftar anggota</button>
+ <form id="profile271" autocomplete="off">
+ <label>Nama anggota<input name="member" placeholder="Nama panggilan" maxlength="60" value="${esc(p?.display_name)}" required></label>
+ ${nameInput271(p?.sf_username)}
+ ${p?self?'<p>Akses akunmu tetap Leader.</p>':`<label>Hak akses<select name="access"><option value="staff" ${p.role==='staff'?'selected':''}>Staff</option><option value="leader" ${p.role==='leader'?'selected':''}>Leader</option></select></label><small>Leader dapat mengatur anggota, produk dan persetujuan opname.</small>`:
+ `<label>Kata sandi awal<input name="initial" type="password" minlength="10" maxlength="72" autocomplete="new-password" required></label>
+ <small>Minimal 10 karakter. Berikan secara pribadi dan minta anggota menggantinya setelah masuk.</small>
+ <label>Ulangi kata sandi<input type="password" name="again" autocomplete="new-password" required></label>
+ <div class="who"><b>Akses Staff</b><small>Bisa mencatat transaksi dan mengajukan opname. Hanya leader yang bisa mengelola tim.</small></div>`}
+ <button class="primary wide">${p?'Simpan perubahan':'Buat akun staff'}</button></form>`);
+ $('#profile271').onsubmit=e=>{
+  e.preventDefault();const f=new FormData(e.target),username=norm271(f.get('handle')),name=f.get('member').trim();
+  if(!username271(username)||!name)return toast('Periksa nama dan format username.');
+  if(ui.people271.some(x=>x.sf_username===username&&x.user_id!==id))return toast(messages271.duplicate);
+  if(!p){
+   const password=f.get('initial');
+   if(password!==f.get('again'))return toast('Kata sandi belum sama.');
+   if(password.length<10||new TextEncoder().encode(password).length>72||!password.trim())return toast(messages271.password);
+   return saveMember271({action:'create',name,username,password})
+  }
+  const next=self?'leader':f.get('access');
+  const body={action:'edit',id,version:p.sf_version,name,username,active:p.sf_active,role:next};
+  if(next!==p.role)return confirmAccess271(p,body,`Ubah akses ${p.display_name} menjadi ${next==='leader'?'Leader':'Staff'}?`,next==='leader'?'Akun ini akan bisa mengatur tim, mengelola produk, dan menyetujui opname.':'Hak pengelolaan tim, katalog, dan persetujuan opname akan dicabut.');
+  saveMember271(body)
+ }
+}
+function confirmAccess271(p,body,title,desc){
+ if(!leader()||!ui.ready271||p.user_id===user.id)return;
+ sheet('Konfirmasi akses',`<div class="who"><b>${esc(title)}</b><p>${esc(desc)}</p></div><div class="pair"><button class="soft" data-member271="${p.user_id}">Batal</button><button class="primary" id="confirm271">Konfirmasi</button></div>`);
+ $('#confirm271').onclick=()=>saveMember271(body)
+}
+function status271(id){
+ const p=ui.people271?.find(x=>x.user_id===id);if(!p||!leader()||p.user_id===user.id)return;
+ const body={action:'edit',id,version:p.sf_version,username:p.sf_username,name:p.display_name,role:p.role,active:!p.sf_active};
+ confirmAccess271(p,body,`${p.sf_active?'Nonaktifkan':'Aktifkan kembali'} akses ${p.display_name}?`,p.sf_active?'Akses data gudang dihentikan. Riwayat transaksi tetap ada.':'Anggota ini bisa kembali memakai akun dengan peran sebelumnya.')
+}
+function password271(){
+ sheet('Ganti kata sandi',`<form id="change271"><label>Kata sandi sekarang<input type="password" name="current" autocomplete="current-password" required></label>
+ <label>Kata sandi baru<input type="password" name="next" minlength="10" maxlength="72" autocomplete="new-password" required></label><small>Gunakan minimal 10 karakter.</small>
+ <label>Ulangi kata sandi baru<input type="password" name="again" autocomplete="new-password" required></label>
+ <button class="primary wide">Ganti kata sandi</button></form>`);
+ $('#change271').onsubmit=e=>{
+  e.preventDefault();const f=new FormData(e.target),password=f.get('next');
+  if(password!==f.get('again'))return toast('Kata sandi baru belum sama.');
+  if(password===f.get('current'))return toast('Gunakan kata sandi yang berbeda.');
+  if(password.length<10||new TextEncoder().encode(password).length>72||!password.trim())return toast(messages271.password);
+  run(async()=>{
+   const id=user.id,email=user.email;
+   const verify=await db.auth.signInWithPassword({email,password:f.get('current')});
+   if(verify.error||verify.data.user?.id!==id||user?.id!==id)throw Error('Periksa kata sandi saat ini atau masuk kembali.');
+   const updated=await db.auth.updateUser({password});
+   if(updated.error)throw Error('Belum berhasil. Coba kata sandi yang lebih kuat atau masuk kembali.');
+   closeSheet();toast('Kata sandi berhasil diubah.')
+  })
+ }
+}
+function initials271(){
+ $('#account').textContent=role.display_name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()
+}
+async function checkAccess271(){
+ if(!user||busy||document.hidden||ui.check271)return;
+ const state=ui,actor=user.id;
+ state.check271=true;
+ try{
+  const {data,error}=await db.from('profiles').select('*').eq('user_id',actor).maybeSingle();
+  if(error||state!==ui||user?.id!==actor||busy)return;
+  if(!data||data.sf_active===false){
+   signedOut();await db.auth.signOut({scope:'local'}).catch(()=>{});toast('Akses gudang tidak aktif. Hubungi leader.');return
+  }
+  if(role.role!==data.role||role.sf_version!==data.sf_version){
+   const changed=role.role!==data.role;
+   role=data;initials271();closeSheet();render();toast(changed?'Hak akses akun diperbarui.':'Profil akun diperbarui.')
+  }
+ }catch{}finally{state.check271=false}
+}
+
 function loginError(error) {
   const reason = String(error?.message || '');
-  if (/invalid login credentials/i.test(reason)) return 'Email atau kata sandi kurang tepat.';
+  if(error?.sf271)return reason;
+  if (/invalid login credentials/i.test(reason)) return 'Username, email, atau kata sandi kurang tepat.';
   if (/failed to fetch|networkerror|load failed/i.test(reason)) return 'Koneksi ke server gagal. Cek jaringan dan coba lagi.';
   if (/JSON|unexpected token/i.test(reason)) return 'Respons server login tidak sesuai. Periksa URL proyek Supabase.';
   if (/email not confirmed/i.test(reason)) return 'Email akun belum dikonfirmasi.';
@@ -1874,6 +2115,8 @@ function loginError(error) {
   return 'Gagal memuat akun. Coba lagi atau hubungi Leader.';
 }
 function signedOut(){
+ $('#pending').textContent='';$('#pending').hidden=true;
+ $('#login').reset();$('#pass').type='password';$('#eye').innerHTML=ico('eye');
  cleanPrint26();
  epoch++;request++;lastRisk25=null;$('#alertNum').hidden=true;closeSheet();user=null;role=null;ui=state();products=[];vs=[];counts=[];moves=[];names.clear();byId.clear();
  $('#account').textContent='';$('#content').textContent='';$('#app').hidden=true;$('#auth').hidden=false;$('#splash').hidden=true
@@ -1881,10 +2124,10 @@ function signedOut(){
 async function startSession(s){
  if(!s){signedOut();return}
  const id=++epoch;
- const r=await db.from('profiles').select('display_name,role').eq('user_id',s.user.id).maybeSingle();
+ const r=await db.from('profiles').select('*').eq('user_id',s.user.id).maybeSingle();
  if(id!==epoch)return;
  if(r.error)throw r.error;
- if(!r.data){await db.auth.signOut({scope:'local'});signedOut();toast('Akun belum terdaftar sebagai Leader atau Staff.');return}
+ if(!r.data||r.data.sf_active===false){await db.auth.signOut({scope:'local'});signedOut();toast('Akun belum terdaftar atau akses dinonaktifkan. Hubungi leader.');return}
  user=s.user;role=r.data;
  $('#account').textContent=role.display_name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
  $('#auth').hidden=true;$('#app').hidden=false;$('#splash').hidden=true;
@@ -1907,7 +2150,7 @@ async function init(){
  form.onsubmit=async e=>{
   e.preventDefault();if(button.disabled)return;button.disabled=true;button.querySelector('span').textContent='Memeriksa akun…';
   const f=new FormData(form);
-  try{const {data,error}=await db.auth.signInWithPassword({email:f.get('email').trim(),password:f.get('password')});if(error)throw error;form.reset();$('#pass').type='password';$('#eye').innerHTML=ico('eye');await startSession(data.session)}
+  try{const {data,error}=await login271(f.get('email'),f.get('password'));if(error)throw error;form.reset();$('#pass').type='password';$('#eye').innerHTML=ico('eye');await startSession(data.session)}
   catch(error){toast(loginError(error))}
   finally{button.disabled=false;button.querySelector('span').textContent='Masuk'}
  };
@@ -1918,6 +2161,8 @@ async function init(){
  db.auth.onAuthStateChange((event,s)=>{
   if(event==='SIGNED_OUT'||(user&&s?.user?.id!==user.id))signedOut()
  });
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void checkAccess271()});
+ setInterval(checkAccess271,30000);
  setInterval(()=>{if(user&&!busy&&!ui.bulk&&!dialog.open&&!document.hidden)load(true).catch(()=>{})},30000)
 }
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e});
