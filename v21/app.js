@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.5</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.6</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -90,6 +90,7 @@ function home(){
  const low=vs.filter(v=>status(v)==='Menipis'),out=vs.filter(v=>!+v.stock),risk=out.concat(low),pending=counts.filter(c=>c.status==='pending').length;
  const date=new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',timeZone:'Asia/Jakarta'});
  return `<div class="row welcome"><div><small>${date}</small><h1>Halo, ${esc(role.display_name.trim().split(' ')[0])}</h1></div><span class="sync">${stamp?'Diperbarui '+stamp:''}</span></div>
+ ${ui.scan29?.pages.length?`<button class="launch272" data-scan29><span class="tile blue">${ico('scan')}</span><span class="grow"><b>Lanjutkan draf faktur</b><small>${ui.scan29.pages.length} lembar · ${ui.scan29.unsaved?'Belum tersimpan':'Buka antrean'}</small></span>${ico('right')}</button>`:''}
  <button class="input search find" data-lookup>${ico('search')}Cari produk, varian, SKU, atau rak</button>
  <div class="hero"><div class="row heroMain"><div><span>Total stok</span><strong class="${total.length>9?'longTotal':total.length>6?'mediumTotal':''}">${total} <em>unit</em></strong></div><img class="art" src="depot.svg" alt=""></div>
  <div class="stats">${[['Semua',vs.length,'Total SKU'],['Menipis',low.length,'Menipis'],['Habis',out.length,'Habis']].map(([k,n,s])=>`<button data-stock="${k}"><b>${N(n)}</b><small>${s}</small></button>`).join('')}</div></div>
@@ -2722,7 +2723,7 @@ function loginError(error) {
   if (/rate limit/i.test(reason)) return 'Terlalu banyak percobaan. Tunggu sebentar sebelum masuk lagi.';
   return 'Gagal memuat akun. Coba lagi atau hubungi Leader.';
 }
-function signedOut(){
+function signedOut(){forget296();
  $('#pending').textContent='';$('#pending').hidden=true;
  $('#login').reset();$('#pass').type='password';$('#eye').innerHTML=ico('eye');
  cleanPrint26();
@@ -2737,10 +2738,11 @@ async function startSession(s){
  if(r.error)throw r.error;
  if(!r.data||r.data.sf_active===false){await db.auth.signOut({scope:'local'});signedOut();toast('Akun belum terdaftar atau akses dinonaktifkan. Hubungi leader.');return}
  user=s.user;role=r.data;
+ restore296();void photos296().catch(()=>{});
  $('#account').textContent=role.display_name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
  $('#auth').hidden=true;$('#app').hidden=false;$('#splash').hidden=true;
  $('#content').innerHTML=empty('Memuat stok…','refresh');showPending();
- await load().catch(()=>{})
+ await load().catch(()=>{});void reconcile296(id)
 }
 async function init(){
  const config=window.STOCKFLOW_CONFIG;
@@ -3671,7 +3673,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.5 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.6 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
@@ -3778,9 +3780,9 @@ async function scan29(files,original=null,rotate=false,points=null){
   try{
    for(const file of files){
     if(session!==epoch)return;
-    const p=original||page29(),src=URL.createObjectURL(file);
-    if(!original){p.file=file;state.pages.push(p);if(!first)first=p}
-    p.checked=false;
+    const p=original||page29(),src=file?URL.createObjectURL(file):p.preview;
+    if(!original){p.file=file;p.scanning296=true;state.pages.push(p);if(!first)first=p}
+    p.checked=false;save296(state);
     let stage='photo';
     try{
      progress('Memeriksa posisi faktur…');
@@ -3790,6 +3792,10 @@ async function scan29(files,original=null,rotate=false,points=null){
      const {c,form,aligned293}=points?{c:canvas29(img,p.aligned293?0:start),aligned293:p.aligned293}:prepare292(img,p,rotate);
      p.aligned293=!!aligned293;
      if(!points)p.preview=c.toDataURL('image/jpeg',.86);
+     if(!original&&session===epoch){
+      await cache296(state,p);save296(state)
+     }
+     if(session!==epoch)return;
      const read=async f=>{
       stage='setup';
       if(loadError)throw loadError;
@@ -3868,12 +3874,161 @@ async function scan29(files,original=null,rotate=false,points=null){
      if(stage==='setup')loadError=e;
      if(stage==='read'&&worker){worker.terminate();worker=null}
      p.message=stage==='photo'?'Foto gagal dibuka. Coba JPG atau PNG.':stage==='setup'||e?.message==='TIME'?error292(e):'Pembaca berhenti saat membaca foto. Coba Baca ulang.'
-    }finally{URL.revokeObjectURL(src)}
+    }finally{
+     if(file)URL.revokeObjectURL(src);
+     if(session===epoch){
+      delete p.scanning296;
+      const task=cache296(state,p);
+      save296(state);
+      await task;save296(state)
+     }
+    }
    }
   }finally{if(worker)worker.terminate()}
   if(session===epoch&&first){render();edit29(first)}
  })
 }
+
+
+// Synchronous text checkpoint per tab, project and signed-in user. No posting on restore.
+const storage296=()=>local272()+':invoice:1';
+function status296(s){
+ if(s.unsaved)return 'Draf belum tersimpan. Jangan refresh atau tutup tab ini.';
+ if(s.pages.some(p=>p.pending296))return 'Pengiriman terputus. Cek nomor faktur di riwayat sebelum melanjutkan.';
+ if(s.pages.some(p=>p.scanning296))return 'Scan terputus. Buka lembar, lalu baca ulang atau lengkapi isian.';
+ if(s.pages.some(p=>p.noPhoto296))return 'Isian tersimpan. Ada foto yang tidak bisa dipulihkan setelah refresh.';
+ return s.pages.length?'Draf tersimpan di tab ini · Bisa lanjut setelah refresh.':'Draf otomatis tersimpan di tab ini saat diisi.'
+}
+function note296(s){
+ return `<small class="note29" id="save296" role="status">${status296(s)}</small>`
+}
+function save296(s=ui.scan29){
+ if(!s||!user||s!==ui.scan29)return;
+ try{
+  const key=storage296();
+  const keys=new Set(s.pages.filter(p=>canonical29(p.no)).map(p=>key29(p.no)));
+  for(const k of s.zones.keys())if(!keys.has(k.slice(0,36)))s.zones.delete(k);
+  for(const p of s.pages){
+   if(!p.checked)delete p.lids296;
+   if(p.scanning296&&p.rows.some(r=>r.name||r.id||r.qty))delete p.scanning296
+  }
+  if(!s.pages.length){sessionStorage.removeItem(key);s.zones.clear()}
+  else{
+   const pages=s.pages.map(({file,preview,...p})=>p);
+   sessionStorage.setItem(key,JSON.stringify({pages,zones:[...s.zones]}))
+  }
+  s.unsaved=false
+ }catch{
+  if(!s.unsaved)toast('Penyimpanan tidak tersedia. Jangan refresh dulu.');
+  s.unsaved=true
+ }
+ const label=$('#save296');
+ if(label){label.textContent=status296(s);label.style.color=s.unsaved?'var(--amber)':''}
+}
+for(const type of ['input','change'])document.addEventListener(type,e=>{
+ if(e.target.matches?.('[data-num29],[data-name29],[data-units29],[data-lid29],[data-save29],[data-bin29]'))save296()
+});
+function restore296(){
+ let data;
+ try{data=JSON.parse(sessionStorage.getItem(storage296())||'null')}
+ catch{toast('Draf faktur tidak bisa dibuka.');return}
+ if(!data)return;
+ try{
+  const {pages,zones}=data;
+  if(!Array.isArray(pages)||pages.length>20||!pages.every(p=>typeof p.no==='string'&&Array.isArray(p.rows)&&p.rows.every(r=>typeof r.name==='string'&&typeof r.qty==='string')))throw Error();
+  ui.scan29={pages,zones:new Map(zones)};
+ }catch{toast('Draf tidak terbaca. Periksa faktur sebelum mengisi ulang.')}
+}
+async function reconcile296(session){
+ const s=ui.scan29;
+ if(!s||session!==epoch)return;
+ const pending=s.pages.filter(p=>p.pending296&&canonical29(p.no)&&key29(p.no)===p.pending296);
+ if(!pending.length)return;
+ try{
+  const seen=await existing29([...new Set(pending.map(p=>p.pending296))]);
+  if(session!==epoch||ui.scan29!==s||dialog.open)return;
+  const posted=pending.filter(p=>seen.some(r=>r.request_id===p.pending296&&r.actor_id===user.id));
+  if(posted.length){
+   s.pages=s.pages.filter(p=>!posted.includes(p));
+   for(const p of posted)dropPhoto296(p);
+   save296(s);render();toast('Faktur yang sudah tercatat dikeluarkan dari draf.')
+  }
+ }catch{} // Review and submit both recheck request IDs.
+}
+
+// Keep large image data out of the synchronous checkpoint. Only the tab holds
+// the key for each encrypted preview. Sweep abandoned images on the next visit.
+let db296;
+function photos296(){
+ if(!db296)db296=new Promise((resolve,reject)=>{
+  const req=indexedDB.open('sf-scan-cache-296',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('images').createIndex('time','time');
+  req.onerror=req.onblocked=()=>reject(Error());
+  req.onsuccess=()=>{
+   const db=req.result;
+   db.onversionchange=()=>{db.close();db296=null};
+   const old=db.transaction('images','readwrite').objectStore('images').index('time').openKeyCursor(IDBKeyRange.upperBound(Date.now()-86400000));
+   old.onsuccess=()=>{const cur=old.result;if(cur){old.source.objectStore.delete(cur.primaryKey);cur.continue()}};
+   resolve(db)
+  }
+ });
+ return db296
+}
+async function imageStore296(op,key,value){
+ const db=await photos296();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('images',op==='get'?'readonly':'readwrite'),store=tx.objectStore('images');
+  const request=op==='put'?store.put(value,key):store[op](key);
+  tx.oncomplete=()=>resolve(request.result);
+  tx.onabort=()=>reject(Error())
+ })
+}
+const key296=meta=>crypto.subtle.importKey('raw',new Uint8Array(meta.secret),'AES-GCM',false,['encrypt','decrypt']);
+const imageKey296=(owner,meta)=>owner+':'+meta.id;
+function dropPhoto296(p){
+ if(!p.photo296)return;
+ const id=imageKey296(storage296(),p.photo296);
+ delete p.photo296;
+ imageStore296('delete',id).catch(()=>{})
+}
+async function cache296(s,p){
+ if(!p.preview||s!==ui.scan29)return;
+ dropPhoto296(p);
+ p.noPhoto296=true;
+ const owner=storage296();
+ try{
+  const meta={id:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),secret:Array.from(crypto.getRandomValues(new Uint8Array(32)))};
+  const iv=crypto.getRandomValues(new Uint8Array(12)),id=imageKey296(owner,meta);
+  const clips=p.rows.map((r,i)=>{r.clip296=i;return snippets294.get(r)});
+  const raw=JSON.stringify([p.preview,snippets294.get(p),clips]);
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv},await key296(meta),new TextEncoder().encode(raw));
+  await imageStore296('put',id,{iv,bytes,time:Date.now()});
+  if(s!==ui.scan29||!s.pages.includes(p)){await imageStore296('delete',id);return}
+  p.photo296=meta;p.noPhoto296=false
+ }catch{} // Retain all text even if the image quota is exhausted.
+}
+async function resume296(p){
+ const s=ui.scan29;
+ if(p.scanning296){delete p.scanning296;p.message='Scan terputus. Baca ulang jika foto tersedia atau lengkapi secara manual.'}
+ if(!p.photo296||p.preview)return edit29(p);
+ const meta=p.photo296,key=imageKey296(storage296(),meta),trigger=$('#review29');
+ try{
+  const {iv,bytes}=await imageStore296('get',key);
+  const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv},await key296(meta),bytes);
+  const [preview,number,clips]=JSON.parse(new TextDecoder().decode(raw));
+  if(!/^data:image\/jpeg;base64,/.test(preview))throw Error();
+  p.preview=preview;p.turn=0;p.aligned293=false;
+  if(number)snippets294.set(p,number);
+  for(const r of p.rows)if(Array.isArray(clips[r.clip296]))snippets294.set(r,clips[r.clip296])
+ }catch{p.noPhoto296=true}
+ if(s===ui.scan29&&s.pages.includes(p)&&dialog.open&&trigger===$('#review29'))edit29(p)
+}
+function forget296(){
+ if(!user)return;
+ for(const p of ui.scan29?.pages||[])dropPhoto296(p);
+ try{sessionStorage.removeItem(storage296())}catch{}
+}
+
 
 
 // Invoice pages and photographs live only for this session. No photos or OCR text in RPCs.
@@ -3985,14 +4140,16 @@ async function existing29(keys){
 }
 function scanHome29(){
  const state=draft29(),pages=state.pages;
+ save296(state);
  sheet('Scan faktur',`<div class="hero29"><span class="tile blue">${ico('scan')}</span><b>Barang keluar</b><small>Foto satu lembar penuh, lurus dan terang. Pastikan nomor di pojok bawah terlihat.</small>
  <input type="file" id="cam29" accept="image/*" capture="environment" hidden><input type="file" id="files29" accept="image/*" multiple hidden>
  <div class="pair29"><button class="primary" id="take29">${ico('scan')} Kamera</button><button class="soft" id="pick29">${ico('upload')} Galeri</button></div></div>
  <div class="row"><button class="text" id="manual29">${ico('plus')} Isi manual</button><button class="text" data-history29>${ico('history')} Cek faktur</button></div>
+ ${note296(state)}
  <div class="row group"><h2>Antrean</h2><small>${pages.length} / 20 lembar</small></div>
  ${pages.map((p,i)=>`<button class="row item" data-edit29="${i}"><span class="tile ${p.checked?'green':'amber'}">${ico(p.checked?'check':'warn')}</span><span class="grow"><b>${p.no?'Faktur '+esc(p.no):'Lembar '+(i+1)}</b><small>Hal. ${esc(p.page)||'?'}/${esc(p.total)||'?'} · ${p.rows.length} baris · ${p.checked?'Dicek':'Perlu dicek'}</small></span>${ico('right')}</button>`).join('')}
  ${pages.length?`<button class="primary wide" id="review29">Tinjau stok keluar ${ico('arrow')}</button>`:''}
- <small class="note29">Gunakan nomor unik di seluruh tim. Foto diproses di HP. Antrean hilang saat muat ulang atau keluar akun. Stok berubah setelah konfirmasi akhir.</small>`);
+ <small class="note29">Gunakan nomor unik di seluruh tim. Foto diproses di HP. Gunakan tab yang sama. Draf dihapus saat keluar akun. Foto cadangan berlaku hingga 24 jam. Stok berubah setelah konfirmasi akhir.</small>`);
  for(const [btn,input] of [['#take29','#cam29'],['#pick29','#files29']]){
   const el=$(input);$(btn).onclick=()=>el.click();el.onchange=()=>{if(el.files.length)scan29([...el.files])}
  }
@@ -4000,7 +4157,7 @@ function scanHome29(){
   if(pages.length>=20)return toast('Antrean penuh.');
   const p=page29();pages.push(p);render();edit29(p)
  };
- document.querySelectorAll('[data-edit29]').forEach(b=>b.onclick=()=>edit29(pages[b.dataset.edit29]));
+ document.querySelectorAll('[data-edit29]').forEach(b=>b.onclick=()=>resume296(pages[b.dataset.edit29]));
  if($('#review29'))$('#review29').onclick=()=>run(review29)
 }
 const skuText29=v=>join(v.name,info28(v).label,v.sku);
@@ -4051,14 +4208,16 @@ function mark293(p){
 
 function edit29(p,focus){
  const state=draft29(),pages=state.pages;
+ save296(state);
  const num=(k,label,max)=>`<label>${label}<input inputmode="numeric" maxlength="${max}" autocomplete="off" data-num29="${k}" value="${esc(p[k])}"></label>`;
  sheet('Periksa lembar '+(pages.indexOf(p)+1),`<div class="row"><button class="text" data-scan29>‹ Antrean</button>
  <button class="text red" id="delete29">Hapus lembar</button></div>
+ ${note296(state)}
  ${p.preview?`<button id="photo29" aria-label="Perbesar foto"><img alt="Lembar faktur"></button>
  <small>Ketuk foto untuk zoom</small>
  <div class="pair29"><button class="soft" id="retry292">${ico('refresh')} Baca ulang</button><button id="turn29" class="text">Putar & baca</button></div>`:''}
  ${p.message?`<div class="warn29">${esc(p.message)}</div>`:'<small>Gunakan No. Faktur di atas atau di pojok kanan bawah. Abaikan Reference No.</small>'}
- ${snippets294.get(p)?`<img src="${snippets294.get(p)}" alt="Baris nomor pada foto" style="display:block;width:100%;max-width:370px;border-radius:7px;margin:8px auto">`:''}
+ ${snippets294.get(p)?`<img src="${esc(snippets294.get(p))}" alt="Baris nomor pada foto" style="display:block;width:100%;max-width:370px;border-radius:7px;margin:8px auto">`:''}
  ${p.suggestion?`<button id="use293" class="primary wide">Konfirmasi No. Faktur ${esc(p.suggestion)}</button>`:''}
  ${p.preview?'<button class="text" id="mark293">Tandai tabel</button><button class="text" id="check292">Uji pemindai</button><small id="out292" role="status"></small>':''}
  <div class="nums29">${num('no','No. Faktur',15)}${num('page','Hal.',2)}${num('total','Dari',2)}</div>
@@ -4068,7 +4227,7 @@ function edit29(p,focus){
   return `<section class="card29" id="row29-${i}">
    <div class="row"><b>Barang ${i+1}</b><button class="icon" data-rm29="${i}" aria-label="Hapus barang ${i+1}">${ico('close')}</button></div>
    ${r.checkSize?'<small style="color:var(--amber)">Cek angka ukuran di foto sebelum memilih SKU.</small>':r.uncertain?'<small style="color:var(--amber)">Bacaan kurang jelas. Cocokkan nama dan Qty.</small>':''}
-   ${snippets294.get(r)?`<div style="display:grid;grid-template-columns:1fr 23%;gap:8px;align-items:start;margin:6px 0">${snippets294.get(r).map((src,j)=>src?`<img alt="${j?'Qty':'Nama barang'} pada foto" style="display:block;width:100%;border-radius:6px" src="${src}">`:'').join('')}</div>`:''}
+   ${snippets294.get(r)?`<div style="display:grid;grid-template-columns:1fr 23%;gap:8px;align-items:start;margin:6px 0">${snippets294.get(r).map((src,j)=>src?`<img alt="${j?'Qty':'Nama barang'} pada foto" style="display:block;width:100%;border-radius:6px" src="${esc(src)}">`:'').join('')}</div>`:''}
    <label>Nama di faktur<textarea rows="2" maxlength="160" placeholder="Opsional jika pilih SKU langsung" data-name29="${i}">${esc(r.name)}</textarea></label>
    <button class="match29" data-match29="${i}"><span>${v?skuText29(v):'Pilih SKU gudang'}</span>${ico('right')}</button>
    ${v?.part281?`<small>Komponen · ${esc(v.part281)}</small>`:body?`<label>Tutup ${desc28(body)}<select data-lid29="${i}"><option value="">Pilih tutup</option>${body==='cup'?'<option value="none" '+(r.cap==='none'?'selected':'')+'>Tanpa tutup</option>':''}${lids28(body).map(c=>`<option value="${c.id}" ${c.id===r.cap?'selected':''}>${join(info28(c).label,N(c.stock)+' pcs')}</option>`).join('')}</select></label>`:''}
@@ -4079,9 +4238,9 @@ function edit29(p,focus){
  <button id="add29" class="soft wide">${ico('plus')} Tambah baris</button>
  <label class="check29"><input id="confirm29" type="checkbox" ${p.checked?'checked':''}>Nomor, halaman, semua barang, varian dan jumlah pcs sudah sesuai faktur.</label>
  <button id="keep29" class="primary wide">${ico('check')} Simpan ke antrean</button>`);
+  if($('#use293'))$('#use293').onclick=()=>{p.no=p.suggestion;p.suggestion='';p.checked=false;p.message='Cek nomor, halaman, dan semua barang dengan faktur.';edit29(p)};
  if(p.preview){
   $('#mark293').onclick=()=>mark293(p);
-  if($('#use293'))$('#use293').onclick=()=>{p.no=p.suggestion;p.suggestion='';p.checked=false;p.message='Cek nomor, halaman, dan semua barang dengan faktur.';edit29(p)};
   $('#photo29 img').src=p.preview;
   $('#photo29').onclick=()=>$('#photo29').classList.toggle('zoom29');
   $('#check292').onclick=()=>run(()=>testReader292($('#out292')));
@@ -4095,7 +4254,7 @@ function edit29(p,focus){
   }
  }
  const dirty=()=>{p.checked=false;$('#confirm29').checked=false};
- $('#delete29').onclick=()=>{if(confirm('Hapus lembar ini dari antrean?')){pages.splice(pages.indexOf(p),1);render();scanHome29()}};
+ $('#delete29').onclick=()=>{if(confirm('Hapus lembar ini dari antrean?')){dropPhoto296(p);pages.splice(pages.indexOf(p),1);save296(state);render();scanHome29()}};
  $('#one29').onclick=()=>{p.page=p.total='1';p.checked=false;edit29(p)};
  document.querySelectorAll('[data-num29]').forEach(t=>t.oninput=()=>{dirty();if(t.dataset.num29==='no'&&p.suggestion){p.suggestion='';$('#use293')?.remove();p.message='Cek nomor, halaman, dan semua barang dengan faktur.';}p[t.dataset.num29]=t.value.trim()});
  p.rows.forEach((r,i)=>{
@@ -4123,7 +4282,7 @@ function edit29(p,focus){
    if(!$('#confirm29').checked)throw Error('Cocokkan dengan kertas lalu centang konfirmasi.');
    p.checked=true;
    const next=pages.find(x=>!x.checked);
-   if(next)edit29(next);else scanHome29()
+   scanHome29();if(next)resume296(next)
   }catch(e){toast(e.message)}
  };
  if(focus)$('#row29-'+p.rows.indexOf(focus))?.scrollIntoView({block:'center'})
@@ -4145,12 +4304,15 @@ async function review29(){
   let selector='',lid='',amount='−'+N(n);
   if(g.overlap.has(v)){
    const {kit,printed}=g.overlap.get(v),i=caps.push({g,v})-1;
-   amount=`<span id="amount291-${i}">?</span>`;
+   const mode=g.pages[0].lids296?.[v.id];
+   const same=mode&&mode.kit===kit&&mode.printed===printed&&mode.key===g.key&&['shared','extra'].includes(mode.choice);
+   if(same)g.overlap.get(v).mode=mode.choice;
+   amount=`<span id="amount291-${i}">${same?'−'+N(count291(g,v)):'?'}</span>`;
    lid=`<div class="warn29">Butuh ${N(kit)} tutup untuk botol atau toples. Faktur juga mencantumkan ${N(printed)} tutup ini.</div>
     <label>Baris tutup di faktur<select data-overlap291="${i}">
      <option value="">Pilih cara hitung</option>
-     <option value="shared">Sudah termasuk · ${N(Math.max(kit,printed))} total</option>
-     <option value="extra">Tambahan · ${N(kit+printed)} total</option>
+     <option value="shared" ${same&&mode.choice==='shared'?'selected':''}>Sudah termasuk · ${N(Math.max(kit,printed))} total</option>
+     <option value="extra" ${same&&mode.choice==='extra'?'selected':''}>Tambahan · ${N(kit+printed)} total</option>
     </select></label>`
   }
   if(detailed(v)){
@@ -4159,11 +4321,17 @@ async function review29(){
   }
   return `<div class="line29"><div class="row"><span class="grow">${skuText29(v)}</span><b class="amber">${amount}</b></div><small>${join(v.location,'Stok '+N(v.stock)+' pcs')}</small>${lid}${selector}</div>`
  }).join('')}</section>`).join('')}
+ ${note296(state)}
  <small class="note29">Pastikan nomor faktur belum pernah dipakai. Transaksi manual lama perlu dicek sendiri.</small>
  <button class="primary wide" id="send29">Potong stok · ${groups.length} faktur</button>`);
  document.querySelectorAll('[data-overlap291]').forEach(t=>t.onchange=()=>{
   const i=t.dataset.overlap291,{g,v}=caps[i];
-  g.overlap.get(v).mode=t.value;
+  const overlap=g.overlap.get(v);
+  overlap.mode=t.value;
+  const p=g.pages[0];
+  if(!p.lids296)p.lids296={};
+  p.lids296[v.id]={choice:t.value,key:g.key,kit:overlap.kit,printed:overlap.printed};
+  save296(state);
   const n=count291(g,v);
   $('#amount291-'+i).textContent=n==null?'?':'−'+N(n)
  });
@@ -4183,10 +4351,14 @@ async function post29(plans,state){
    if((await existing29([g.key])).length)throw Error('Nomor ini sudah dipakai.');
    if(epoch!==session)return;
    // sf23_stock locks the request and enforces stock and bin revisions atomically.
+   for(const p of g.pages)p.pending296=g.key;
+   save296(state);
    await rpc('sf23_stock',{p_items:items,p_request_id:g.key,p_note:'[SF29] Faktur '+g.no});
    if(epoch!==session)return;
    done.push(g.no);
+   for(const p of g.pages)dropPhoto296(p);
    state.pages=state.pages.filter(p=>!g.pages.includes(p));
+   save296(state);
    try{
     const map=aliases29();
     for(const p of g.pages)for(const r of p.rows)if(r.name.trim()){
@@ -4208,7 +4380,7 @@ async function post29(plans,state){
  if(session!==epoch)return;
  try{await load()}catch{message+=' Perbarui stok saat tersambung.'}
  if(session!==epoch)return;
- if(state.pages.length)scanHome29();else{state.zones.clear();closeSheet();render()}
+ if(state.pages.length){render();scanHome29()}else{state.zones.clear();closeSheet();render()}
  toast([done.length?done.length+' faktur tersimpan.':'',message,failed?'Nama SKU gagal diingat di HP.':''].filter(Boolean).join(' '))
 }
 function history29(){
