@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.1</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -3116,23 +3116,43 @@ function form29({width:W,height:H,data}){
   if(last&&y-last[1]<=Math.max(2,w*.0028))last[1]=y;else groups.push([y,y])
  }
  const rows=groups.filter(([s,e])=>e-s>w*.004&&e-s<w*.024).slice(0,20);
- function crop(x1,y1,x2,y2,cut=16){
+ function crop(x1,y1,x2,y2,cut=16,gain=6){
   const x=X(x1),cols=X(x2)-x,top=round(y1),h=Math.max(1,round(y2)-top);
   const v=new Uint8Array(cols*h),hist=new Uint32Array(256);
   for(let j=0;j<h;j++)for(let i=0;i<cols;i++){let n=px(x+i,top+j);v[j*cols+i]=n;hist[n]++}
   let bg=255,count=0;
   while(bg>0&&(count+=hist[bg])<v.length*.14)bg--;
-  for(let i=0;i<v.length;i++)v[i]=Math.max(0,Math.min(255,255-(bg-v[i]-cut)*6));
+  for(let i=0;i<v.length;i++)v[i]=Math.max(0,Math.min(255,255-(bg-v[i]-cut)*gain));
   return {width:cols,height:h,data:v,scale:Math.max(2,Math.min(6,round(4000/w)))}
  }
  return {L,R,a,b,bottom,slope,rows,crop,w}
 }
+// The bottom-right invoice number is printed before a vertical bar and "Hal".
+// Find the actual text baseline and divider, allowing for a skewed sheet.
+function footer291(f,cut,gain=6){
+ const {crop,a,w}=f,top=a+w*.38,c=crop(.87,top,1.045,a+w*.479,cut);
+ const span=Math.round(w*.012),ink=(x,y)=>255-c.data[y*c.width+x];
+ let max=0,start=0;
+ for(let y=0;y<c.height-span;y++){
+  let score=0;
+  for(let j=y;j<y+span;j++)for(let x=Math.round(.026*w);x<.076*w;x+=2)score+=Math.abs(ink(x,j)-ink(x+2,j));
+  if(score>max){start=y;max=score}
+ }
+ const lo=top+start,hi=lo+span;
+ let div=.954,best=0;
+ for(let x=Math.round(.077*w);x<.103*w;x++){
+  let score=0;
+  for(let y=start;y<start+span;y++)score+=Math.min(150,ink(x,y));
+  if(score>best){best=score;div=.87+x/w}
+ }
+ return [['foot',crop(div-.066,lo-.008*w,div-.003,hi+.008*w,cut,gain)],['page',crop(div+.029,lo-.005*w,div+.068,hi+.005*w,cut)]]
+}
+
 function fields29(f,cut=16){
  const {crop,a,b,w,rows,bottom}=f;
  return [
   ['number',crop(.5,a-w*.156,.604,a-w*.12,cut)],
-  ['foot',crop(.89,a+w*.422,.954,a+w*.473,cut)],
-  ['page',crop(.954,a+w*.422,1.044,a+w*.473,cut)],
+  ...footer291(f,cut),
   ...rows.flatMap(([y,t],i)=>{
    const start=Math.max(b+w*.002,y-w*.002),stop=Math.min(bottom-w*.002,(rows[i+1]?.[0]||bottom)-w*.002);
    return [['qty',crop(.489,start,.54,Math.min(t+w*.003,stop),cut)],['name',crop(.041,start,.259,stop,cut)]]
@@ -3165,9 +3185,19 @@ async function recognize29(worker,image,progress){
   const {data}=await worker.recognize(c);
   return {value:data.text.trim().replace(/\s+/g,' '),confidence:data.confidence}
  };
- const digits=async c=>(await read(zoom29(c,c.scale,c.scale,true),'7')).value;
- const top=await digits(fields[0][1]),foot=await digits(fields[1][1]);
- const page=(await read(zoom29(fields[2][1]),'7','0123456789/')).value.match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);
+ // Never infer the key from Reference No, SO, date or a single readable field.
+ const digits=async(c,scale=c.scale)=>read(zoom29(c,scale,scale,true),'7');
+ const header=await digits(fields[0][1]),top=header.value;
+ let footer=await digits(fields[1][1]);
+ if(header.confidence>=45&&/^\d{4,15}$/.test(top)&&footer.value!==top){
+  // Fine print can bleed together. Recheck at lower contrast.
+  const thin=footer291(f,28,2)[0][1];
+  const alt=await digits(thin,thin.scale+2);
+  if(alt.value===top&&alt.confidence>=35)footer=alt
+ }
+ const matched=header.confidence>=45&&footer.confidence>=35&&/^\d{4,15}$/.test(top)&&top===footer.value;
+
+ const page=(await read(zoom29(fields[2][1],fields[2][1].scale,fields[2][1].scale,true),'7','0123456789/')).value.match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);
  const rows=[];
  for(let i=3;i<fields.length;i+=2){
   progress('Membaca barang '+(rows.length+1)+' dari '+f.rows.length);
@@ -3181,7 +3211,7 @@ async function recognize29(worker,image,progress){
   const name=await read(zoom29(fields[i+1][1],s,s,true),'6','');
   rows.push({name:name.value.slice(0,160),qty:q.confidence>=35&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:''})
  }
- return {no:top&&foot&&top!==foot?'':top||foot,conflict:!!(top&&foot&&top!==foot),page:page?.[1]||'',total:page?.[2]||'',rows}
+ return {no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
 }
 async function localReader29(progress){
  const url=s=>new URL(s,location.href).href;
@@ -3232,7 +3262,7 @@ async function scan29(files,original=null){
      }
      const result=await timeout(recognize29(worker,c.getContext('2d').getImageData(0,0,c.width,c.height),progress),50000);
      if(session!==epoch)return;
-     p.message=result.conflict?'Nomor atas dan bawah berbeda. Ketik nomor di kertas.':'Cek nomor, halaman dan semua baris dengan kertas.';
+     p.message=result.conflict?'Nomor belum cocok. Ketik No. Faktur dari baris teratas atau pojok kanan bawah. Abaikan Reference No.':'No. Faktur atas dan bawah cocok. Cek halaman dan semua barang.';
      p.no=result.no;p.page=result.page;p.total=result.total;
      p.rows=result.rows.length?result.rows.map(r=>row29(r.name,r.qty)):[row29()]
     }catch(e){
@@ -3282,7 +3312,7 @@ function validatePage29(p){
    if(body==='cup'&&r.cap==='none')continue;
    const cap=lids28(body).find(c=>c.id===r.cap);
    if(!cap)throw Error('Cek pilihan tutup '+v.sku+'.');
-   items.push([cap,n])
+   items.push([cap,n,true])
   }
  }
  if(!items.length)throw Error('Tambahkan barang.');
@@ -3293,24 +3323,40 @@ function group29(pages){
  for(const p of pages){
   if(!p.checked)throw Error('Periksa setiap lembar dulu.');
   const entries=validatePage29(p),key=key29(p.no);
-  if(!groups.has(key))groups.set(key,{key,no:p.no,total:+p.total,pages:[],lines:new Map()});
+  if(!groups.has(key))groups.set(key,{key,no:p.no,total:+p.total,pages:[],lines:new Map(),included:new Map(),overlap:new Map()});
   const g=groups.get(key);
   if(g.pages.some(x=>+x.page===+p.page))throw Error('Faktur '+g.no+' halaman '+p.page+' ada dua kali.');
   if(g.total!==+p.total)throw Error('Total halaman faktur '+g.no+' berbeda.');
   g.pages.push(p);
-  for(const [v,n] of entries)g.lines.set(v,(g.lines.get(v)||0)+n)
+  for(const [v,n,included] of entries){
+   g.lines.set(v,(g.lines.get(v)||0)+n);
+   if(included)g.included.set(v,(g.included.get(v)||0)+n)
+  }
  }
  for(const g of groups.values()){
   if(g.pages.length!==g.total)throw Error('Faktur '+g.no+' baru '+g.pages.length+' dari '+g.total+' halaman.');
+  // Printed lids can be either the bottle's component or a separate purchase.
+  for(const [v,kit] of g.included){
+   const printed=g.lines.get(v)-kit;
+   if(printed>0)g.overlap.set(v,{kit,printed,mode:''})
+  }
   if(g.lines.size>100)throw Error('Maksimal 100 SKU per faktur termasuk komponen.')
  }
  return [...groups.values()]
+}
+function count291(g,v){
+ const match=g.overlap.get(v);
+ if(!match||match.mode==='extra')return g.lines.get(v);
+ if(match.mode==='shared')return Math.max(match.kit,match.printed);
+ return null
 }
 function plans29(groups,zones){
  const used=new Map(),usedBins=new Map();
  return groups.map(g=>{
   const items=[];
-  for(const [v,n] of g.lines){
+  for(const v of g.lines.keys()){
+   const n=count291(g,v);
+   if(n==null)throw Error('Faktur '+g.no+' · Pilih cara menghitung tutup '+v.sku+'.');
    if(!qtyOK26(n))throw Error('Periksa jumlah '+v.sku);
    used.set(v,(used.get(v)||0)+n);
    if(used.get(v)>+v.stock)throw Error(v.sku+' perlu '+N(used.get(v))+' unit. Stok hanya '+N(v.stock)+'.');
@@ -3379,8 +3425,8 @@ function edit29(p,focus){
  <button class="text red" id="delete29">Hapus lembar</button></div>
  ${p.preview?`<button id="photo29" aria-label="Perbesar foto"><img alt="Lembar faktur"></button>
  <div class="row"><small>Ketuk foto untuk zoom</small><button id="turn29" class="text">${ico('refresh')} Putar & baca</button></div>`:''}
- ${p.message?`<div class="warn29">${esc(p.message)}</div>`:''}
- <div class="nums29">${num('no','No. faktur',15)}${num('page','Hal.',2)}${num('total','Dari',2)}</div>
+ ${p.message?`<div class="warn29">${esc(p.message)}</div>`:'<small>Gunakan No. Faktur di atas atau di pojok kanan bawah. Abaikan Reference No.</small>'}
+ <div class="nums29">${num('no','No. Faktur',15)}${num('page','Hal.',2)}${num('total','Dari',2)}</div>
  <button class="text" id="one29">Cuma 1 halaman</button>
  ${p.rows.map((r,i)=>{
   const v=vs.find(x=>x.id===r.id),body=v&&info28(v).body;
@@ -3441,18 +3487,34 @@ async function review29(){
   const g=groups.find(a=>a.key===seen[0].request_id);
   return toast('Faktur '+g.no+' sudah diproses oleh '+who(seen[0].actor_id)+'. Hapus salinan dari antrean.')
  }
- const picks=[];
+ const picks=[],caps=[];
  sheet('Tinjau stok keluar',`<button class="text" data-scan29>‹ Antrean</button><div class="hero29"><b>${groups.length} faktur · ${state.pages.length} lembar</b><small>Jumlah di bawah sudah termasuk komponen. Tiap faktur disimpan utuh. Jika satu gagal, proses berhenti dan yang sudah berhasil tetap tercatat.</small></div>
  ${groups.map(g=>`<section class="card29"><b>Faktur ${esc(g.no)}</b>${[...g.lines].map(([v,n])=>{
-  let selector='';
+  let selector='',lid='',amount='−'+N(n);
+  if(g.overlap.has(v)){
+   const {kit,printed}=g.overlap.get(v),i=caps.push({g,v})-1;
+   amount=`<span id="amount291-${i}">?</span>`;
+   lid=`<div class="warn29">Butuh ${N(kit)} tutup untuk botol atau toples. Faktur juga mencantumkan ${N(printed)} tutup ini.</div>
+    <label>Baris tutup di faktur<select data-overlap291="${i}">
+     <option value="">Pilih cara hitung</option>
+     <option value="shared">Sudah termasuk · ${N(Math.max(kit,printed))} total</option>
+     <option value="extra">Tambahan · ${N(kit+printed)} total</option>
+    </select></label>`
+  }
   if(detailed(v)){
    const key=g.key+v.id,zs=zoneList(v),i=picks.push({key,zs})-1;
    selector=`<label>Ambil dari<select data-bin29="${i}"><option value="">Pilih lokasi</option>${zs.map(([z,q],j)=>`<option value="${j}" ${state.zones.get(key)===z?'selected':''}>${join(zoneName(z),N(q)+' pcs')}</option>`).join('')}</select></label>`
   }
-  return `<div class="line29"><div class="row"><span class="grow">${skuText29(v)}</span><b class="amber">−${N(n)}</b></div><small>${join(v.location,'Stok '+N(v.stock)+' pcs')}</small>${selector}</div>`
+  return `<div class="line29"><div class="row"><span class="grow">${skuText29(v)}</span><b class="amber">${amount}</b></div><small>${join(v.location,'Stok '+N(v.stock)+' pcs')}</small>${lid}${selector}</div>`
  }).join('')}</section>`).join('')}
  <small class="note29">Pastikan nomor faktur belum pernah dipakai. Transaksi manual lama perlu dicek sendiri.</small>
  <button class="primary wide" id="send29">Potong stok · ${groups.length} faktur</button>`);
+ document.querySelectorAll('[data-overlap291]').forEach(t=>t.onchange=()=>{
+  const i=t.dataset.overlap291,{g,v}=caps[i];
+  g.overlap.get(v).mode=t.value;
+  const n=count291(g,v);
+  $('#amount291-'+i).textContent=n==null?'?':'−'+N(n)
+ });
  document.querySelectorAll('[data-bin29]').forEach(t=>t.onchange=()=>{
   const {key,zs}=picks[t.dataset.bin29];
   if(t.value==='')state.zones.delete(key);else state.zones.set(key,zs[+t.value][0])
