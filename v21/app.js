@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.3</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.4</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -3193,7 +3193,7 @@ function partial293({width:W,height:H,data},points){
    }
    strength[x]=hits/(gap*2.45)
   }
-  for(let x=k;x<W-k;x++)if(strength[x]>.24&&strength[x]>strength[x-1]&&strength[x]>=strength[x+1])lines.push(x);
+  for(let x=k;x<W-k;x++)if(strength[x]>.18&&strength[x]>strength[x-1]&&strength[x]>=strength[x+1])lines.push(x);
   const nearest=(target,radius)=>{
    let value=0,pos;
    for(const x of lines){
@@ -3205,10 +3205,10 @@ function partial293({width:W,height:H,data},points){
    return pos
   };
   function consider(L,w){
-   const grid=[0,.039,.262,.485,.548].map(t=>nearest(L+w*t,w*.009));
+   const grid=[0,.039,.262,.485,.548].map(t=>nearest(L+w*t,w*.016));
    const seen=grid.filter(x=>x!=null);
    if(!points&&(seen.length<4||grid[1]==null||grid[3]==null))return;
-   const score=weight*(1+seen.reduce((v,x)=>v+strength[x],0))*(1-Math.min(.5,Math.abs(gap/w-.023)*21));
+   const score=weight*(1+seen.length*.8+seen.reduce((v,x)=>v+strength[x],0))*(1-Math.min(.5,Math.abs(gap/w-.023)*21));
    if(score<=best)return;
    best=score;
    match={a,b,slope,L,w,grid}
@@ -3304,6 +3304,48 @@ function smooth29(z,sigma){
  return z
 }
 
+// Read the printed label and number together, then compare against a
+// separate, digits-only pass. Never search arbitrary text for a numeric key.
+async function header294(f,read,header,footer){
+ const {a,w,crop}=f,valid=n=>/^\d{4,15}$/.test(n);
+ const bottom=valid(footer.value)&&footer.confidence>=35?footer.value:'';
+ const tryNumber=async(center,dy,trim)=>{
+  const row=crop(center-.184,a+w*(dy-.018),center+.083,a+w*(dy+.018),12,4,true);
+  const s=Math.max(2,Math.min(6,Math.round(3150/w)));
+  const label=await read(zoom29(row,s,s,trim),'7','');
+  const no=/^No[.,]?\s*Faktur\s*[:.]?\s*(\d{4,15})$/i.exec(label.value)?.[1];
+  if(!no||label.confidence<50||(bottom&&no!==bottom))return '';
+  if(header.value===no&&header.confidence>=55)return no;
+  const num=crop(center-.043,a+w*(dy-.015),center+.068,a+w*(dy+.015),12,4,true);
+  const check=await read(zoom29(num,s,s,true),'7');
+  return check.confidence>=60&&check.value===no?no:''
+ };
+ const first=await tryNumber(.542,-.144,true);
+ if(first)return first;
+ // A folded sheet can move the first row up/down by a few millimetres.
+ const ink=crop(.504,a-.187*w,.592,a-.098*w,12,4,true);
+ const heights=[];
+ for(let y=0;y<ink.height;y++){
+  let count=0;
+  for(let x=0;x<ink.width;x++)if(ink.data[y*ink.width+x]<165)count++;
+  if(count<Math.max(2,.003*w)||count>.066*w)continue;
+  const last=heights[heights.length-1];
+  if(last&&y-last[1]<=Math.max(2,.002*w))last[1]=y;else heights.push([y,y])
+ }
+ const centers=heights.filter(([s,e])=>e-s>.004*w&&e-s<.025*w).map(([s,e])=>(s+e)/2/w-.187).filter(v=>v<-.12&&v>-.17).sort((x,y)=>Math.abs(x+.14)-Math.abs(y+.14));
+ const dy=centers[0]??-.139;
+ return tryNumber(.542,dy,false)
+}
+function alternateName294(f,i){
+ const {grid,w,crop,L,b,bottom,rows}=f;
+ const l=grid?.[1]!=null?(grid[1]+Math.round(w*.0025)-L)/w:.041;
+ const r=grid?.[2]!=null?(grid[2]-Math.round(w*.0035)-L)/w:.259;
+ const top=Math.max(b+Math.round(w*.0025),rows[i][0]-Math.round(w*.0045));
+ const end=Math.min(rows[i][0]+.094*w,rows[i+1]?.[0]||bottom)-Math.round(w*.0025);
+ return crop(l,top,r,end,12,4,true)
+}
+
+
 async function recognize29(worker,image,progress,f=form29(image)){
  const fields=fields29(f,8);
  const read=async(z,mode,mask='0123456789')=>{
@@ -3337,24 +3379,40 @@ async function recognize29(worker,image,progress,f=form29(image)){
  }
  const matched=header.confidence>=45&&footer.confidence>=35&&/^\d{4,15}$/.test(top)&&top===footer.value;
 
- if(!matched&&header.confidence>=60&&/^\d{4,15}$/.test(top)&&!(/^\d{4,15}$/.test(footer.value)&&footer.value!==top)){
-  const {a,w,crop}=f;
-  const label=await read(zoom29(crop(.374,a-.154*w,.61,a-.124*w,8),4,4,true),'7','');
-  if(label.confidence>=50&&/^No\.?\s*Faktur\s*[:.]?\s*(\d{4,15})$/i.exec(label.value)?.[1]===top)suggestion=top
- }
+ if(!matched)suggestion=await header294(f,read,header,footer);
  const page=fields[2][1]&&(await read(zoom29(fields[2][1],fields[2][1].scale,fields[2][1].scale,true),'7','0123456789/')).value.match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);
  const rows=[];
  for(let i=3;i<fields.length;i+=2){
   progress('Membaca barang '+(rows.length+1)+' dari '+f.rows.length);
   const c=fields[i][1],s=c.scale;
   let q=await read(zoom29(c,s,s,!f.partial),'7');
-  if(q.confidence<65||!q.value){
+  if(q.confidence<70||!q.value){
    const size=Math.max(2,Math.round(s*.75));
-   const alt=await read(smooth29(zoom29(c,size,size,true),Math.min(3,size)),'7');
-   q=alt.confidence>q.confidence?alt:q
+   const alt=await read(zoom29(c,size,size,true),'7');
+   if(alt.confidence>q.confidence)q=alt;
+   if(q.confidence<65||!q.value){
+    const soft=await read(smooth29(zoom29(c,size,size,true),Math.min(3,size)),'7');
+    if(soft.confidence>q.confidence)q=soft
+   }
   }
-  const name=await read(zoom29(fields[i+1][1],s,s,true),'6','');
-  rows.push({name:name.value.slice(0,160),qty:q.confidence>=35&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:''})
+  if(q.confidence<60||!q.value){
+   // A second pass without the digit mask can recover pale dot-matrix text.
+   // Do not coerce letters, fractions, or dimensions into quantities.
+   const plain=await read(zoom29(c,Math.max(3,s),Math.max(3,s),false),'7','');
+   if(plain.confidence>=72&&/^[1-9]\d{0,8}$/.test(plain.value)&&(!q.value||q.confidence<35||plain.value===q.value))q=plain
+  }
+  let corroborated=false;
+  if(q.confidence<55&&q.value){
+   const cross=await read(zoom29(c,2,2,true),'7');
+   if(cross.value===q.value&&cross.confidence>=25&&q.confidence>=35)corroborated=true
+  }
+  let name=await read(zoom29(fields[i+1][1],s,s,true),'6','');
+  if(name.confidence<83||!name.value||/\b[il]liter\b/i.test(name.value)){
+   const alt=alternateName294(f,rows.length),size=Math.max(2,Math.min(6,Math.round(2650/f.w)));
+   const retry=await read(zoom29(alt,size,size,true),'6','');
+   if(retry.confidence>name.confidence&&retry.value.length>=name.value.length*.75)name=retry
+  }
+  rows.push({name:name.value.replace(/^[|@]\s+/,'').slice(0,160),qty:(q.confidence>=55||corroborated)&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:'',uncertain:name.confidence<80||q.confidence<70||/\b[il]liter\b/i.test(name.value)})
  }
  return {suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
 }
@@ -3443,7 +3501,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.3 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.4 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
@@ -3467,6 +3525,14 @@ function canvas29(img,turn){
  ctx.translate(c.width/2,c.height/2);ctx.rotate(turn*Math.PI/2);ctx.drawImage(img,-w*scale/2,-h*scale/2,w*scale,h*scale);
  return c
 }
+function straight294(c,slope){
+   const rotated=document.createElement('canvas'),theta=-Math.atan(slope);
+   const ctx=rotated.getContext('2d',{willReadFrequently:true});
+   rotated.width=Math.ceil(c.width*Math.cos(theta)+c.height*Math.abs(Math.sin(theta)));
+   rotated.height=Math.ceil(c.height*Math.cos(theta)+c.width*Math.abs(Math.sin(theta)));
+   ctx.translate(rotated.width/2,rotated.height/2);ctx.rotate(theta);ctx.drawImage(c,-c.width/2,-c.height/2);
+   return rotated
+}
 function prepare292(img,p,manual){
  const initial=p.turn,first=canvas29(img,initial);
  let fallback=null;
@@ -3488,11 +3554,7 @@ function prepare292(img,p,manual){
   try{form=form29(data)}catch{continue}
   // Undo rotation in both axes so the footer stays aligned with the table.
   if(Math.abs(form.slope)>.012){
-   const rotated=document.createElement('canvas'),theta=-Math.atan(form.slope);
-   const ctx=rotated.getContext('2d',{willReadFrequently:true});
-   rotated.width=Math.ceil(c.width*Math.cos(theta)+c.height*Math.abs(Math.sin(theta)));
-   rotated.height=Math.ceil(c.height*Math.cos(theta)+c.width*Math.abs(Math.sin(theta)));
-   ctx.translate(rotated.width/2,rotated.height/2);ctx.rotate(theta);ctx.drawImage(c,-c.width/2,-c.height/2);
+   const rotated=straight294(c,form.slope);
    try{
     const aligned=adjust(rotated),f=form29(aligned);
     if(f.rows.length){form=f;data=aligned;c=rotated;aligned293=true}
@@ -3507,6 +3569,35 @@ function prepare292(img,p,manual){
  if(fallback){p.turn=fallback.turn;return fallback}
  return {c:first}
 }
+
+// Keep the visual checks in memory only. They never become invoice data.
+const snippets294=new WeakMap();
+function clips294(f,p){
+ const {a,w,crop,b,bottom,rows,grid,L}=f;
+ function clip(x1,y1,x2,y2){
+  const c=crop(x1,y1,x2,y2,0,2,true);
+  if(!c.width||!c.height||c.height<3)return '';
+  const canvas=document.createElement('canvas');canvas.width=c.width;canvas.height=c.height;
+  const ctx=canvas.getContext('2d'),im=ctx.createImageData(c.width,c.height);
+  for(let i=0;i<c.data.length;i++){
+   im.data.fill(c.data[i],i*4,i*4+3);
+   im.data[4*i+3]=255
+  }
+  ctx.putImageData(im,0,0);
+  return canvas.toDataURL('image/png')
+ }
+ snippets294.set(p,clip(.355,a-.166*w,.628,a-.125*w));
+ const edge=(i,x)=>grid?.[i]!=null?(grid[i]-L)/w:x;
+ rows.forEach(([y,t],i)=>{
+  const top=Math.max(b+.001*w,y-.006*w),end=Math.min(bottom,y+.094*w,rows[i+1]?.[0]||bottom);
+  if(p.rows[i])snippets294.set(p.rows[i],[
+   clip(edge(1,.039),top,edge(2,.262),end),
+   clip(edge(3,.485),top,edge(4,.548),Math.min(end,t+.006*w))
+  ])
+ })
+}
+
+
 async function scan29(files,original=null,rotate=false,points=null){
  const state=draft29(),session=epoch;
  if(!original&&files.length+state.pages.length>20)return toast('Maksimal 20 lembar sekali proses.');
@@ -3529,7 +3620,6 @@ async function scan29(files,original=null,rotate=false,points=null){
      const {c,form,aligned293}=points?{c:canvas29(img,p.aligned293?0:start),aligned293:p.aligned293}:prepare292(img,p,rotate);
      p.aligned293=!!aligned293;
      if(!points)p.preview=c.toDataURL('image/jpeg',.86);
-     p.suggestion='';
      const read=async f=>{
       stage='setup';
       if(loadError)throw loadError;
@@ -3539,22 +3629,50 @@ async function scan29(files,original=null,rotate=false,points=null){
       progress('Mencocokkan nomor faktur…');
       return deadline292(recognize29(worker,null,progress,f),Math.max(55000,f.rows.length*9000))
      };
-     let result;
+     let result,source=form;
      if(form?.rows.length&&form.a+form.w*.36<c.height)result=await read(form);
-     if(!result||!result.rows.some(r=>r.qty||r.name)){
+     if(!result||!result.rows.length||result.rows.some(r=>!r.qty||!r.name)||(!result.no&&!result.suggestion)){
       progress('Mencari kolom Nama Barang dan Qty…');
       const turns=points||rotate?[start]:[...new Set([start,0,(start+2)%4])];
       for(const turn of turns){
        if(session!==epoch)return;
-       const candidate=points?c:canvas29(img,turn);
+       let candidate=points?c:canvas29(img,turn),straightened=false;
        const pixels=candidate.getContext('2d',{willReadFrequently:true}).getImageData(0,0,candidate.width,candidate.height);
        const taps=points?.map(t=>({x:t.x*candidate.width,y:t.y*candidate.height}));
-       const found=partial293(pixels,taps);
+       let found=partial293(pixels,taps);
+       const rawForm=found;
+       if(!points&&found&&Math.abs(found.slope)>.024){
+        const corrected=straight294(candidate,found.slope);
+        const adjusted=partial293(corrected.getContext('2d',{willReadFrequently:true}).getImageData(0,0,corrected.width,corrected.height));
+        if(adjusted?.rows.length&&adjusted.rows.length>=found.rows.length&&Math.abs(adjusted.slope)<.024){
+         candidate=corrected;found=adjusted;straightened=true
+        }
+       }
        if(!found?.rows.length)continue;
        const alt=await read(found);
+       if(straightened&&alt&&alt.suggestion){
+        // Resampling can change a faint digit. Do not offer a single-source
+        // number unless it is also visible in the original orientation.
+        const raw=await read(rawForm);
+        if((raw?.no||raw?.suggestion)!==alt.suggestion)alt.suggestion='';
+        if(raw&&raw.rows.length===alt.rows.length){
+         for(let i=0;i<alt.rows.length;i++){
+          const row=alt.rows[i],prior=raw.rows[i];
+          if(row.qty&&prior.qty&&row.qty!==prior.qty)row.qty='';
+          row.uncertain=row.uncertain||!row.qty||row.name!==prior.name
+         }
+        }
+       }
+       if(result&&alt){
+        // Keep the primary reading if a second alignment loses a valid row
+        // or contradicts the ID. Never mix rows from different orientations.
+        const score=x=>x.rows.reduce((v,r)=>v+(r.qty?3:0)+(r.name?1:0),0)+(x.no?6:x.suggestion?2:0);
+        const id=x=>x.no||x.suggestion;
+        if((result.no&&!alt.no)||(id(result)&&id(alt)&&id(result)!==id(alt))||alt.rows.length<result.rows.length||score(alt)<=score(result))continue
+       }
        if(alt?.rows.some(r=>r.qty||r.name)){
-        result=alt;p.turn=turn;
-        if(!points){p.aligned293=false;p.preview=candidate.toDataURL('image/jpeg',.86)}
+        result=alt;source=found;p.turn=turn;
+        if(!points){p.aligned293=straightened;p.preview=candidate.toDataURL('image/jpeg',.86)}
         break
        }
       }
@@ -3566,11 +3684,12 @@ async function scan29(files,original=null,rotate=false,points=null){
       continue
      }
      p.suggestion=result.suggestion;
-     p.message=result.suggestion?'Cek saran No. Faktur dengan baris paling atas. Nomor bawah belum terverifikasi.':result.conflict?'Ketik No. Faktur dari baris teratas. Abaikan Reference No.':'No. Faktur atas dan bawah cocok.';
+     p.message=result.suggestion?'Cocokkan No. Faktur dengan foto. Nomor bawah belum terverifikasi.':result.conflict?'Ketik No. Faktur dari baris teratas. Abaikan Reference No.':'No. Faktur atas dan bawah cocok.';
      p.message+=' Cek halaman dan semua baris barang.';
      if(!result.rows.length||result.rows.some(r=>!r.qty))p.message+=' Lengkapi Qty yang kosong.';
-     p.no=result.no;p.page=result.page;p.total=result.total;
-     p.rows=result.rows.length?result.rows.map(r=>row29(r.name,r.qty)):[row29()]
+     p.no=result.no||result.suggestion||'';p.page=result.page;p.total=result.total;
+     p.rows=result.rows.length?result.rows.map(r=>({...row29(r.name,r.qty),uncertain:r.uncertain})):[row29()];
+     try{clips294(source,p)}catch{snippets294.delete(p)}
     }catch(e){
      if(stage==='setup')loadError=e;
      if(stage==='read'&&worker){worker.terminate();worker=null}
@@ -3603,6 +3722,7 @@ function row29(name='',qty=''){
 }
 const page29=()=>({no:'',page:'',total:'',rows:[row29()],checked:false});
 function validatePage29(p){
+ if(p.suggestion)throw Error('Cocokkan nomor dengan cetakan dan ketuk Konfirmasi No. Faktur.');
  key29(p.no);
  if(!/^[1-9]\d?$/.test(p.page)||!/^[1-9]\d?$/.test(p.total)||+p.page>+p.total)throw Error('Cek halaman dan total lembar sesuai cetakan.');
  const items=[];
@@ -3761,7 +3881,8 @@ function edit29(p,focus){
  <small>Ketuk foto untuk zoom</small>
  <div class="pair29"><button class="soft" id="retry292">${ico('refresh')} Baca ulang</button><button id="turn29" class="text">Putar & baca</button></div>`:''}
  ${p.message?`<div class="warn29">${esc(p.message)}</div>`:'<small>Gunakan No. Faktur di atas atau di pojok kanan bawah. Abaikan Reference No.</small>'}
- ${p.suggestion&&!p.no?`<button id="use293" class="primary wide">Pakai No. Faktur ${esc(p.suggestion)}</button>`:''}
+ ${snippets294.get(p)?`<img src="${snippets294.get(p)}" alt="Baris nomor pada foto" style="display:block;width:100%;max-width:370px;border-radius:7px;margin:8px auto">`:''}
+ ${p.suggestion?`<button id="use293" class="primary wide">Konfirmasi No. Faktur ${esc(p.suggestion)}</button>`:''}
  ${p.preview?'<button class="text" id="mark293">Tandai tabel</button><button class="text" id="check292">Uji pemindai</button><small id="out292" role="status"></small>':''}
  <div class="nums29">${num('no','No. Faktur',15)}${num('page','Hal.',2)}${num('total','Dari',2)}</div>
  <button class="text" id="one29">Cuma 1 halaman</button>
@@ -3769,6 +3890,8 @@ function edit29(p,focus){
   const v=vs.find(x=>x.id===r.id),body=v&&info28(v).body;
   return `<section class="card29" id="row29-${i}">
    <div class="row"><b>Barang ${i+1}</b><button class="icon" data-rm29="${i}" aria-label="Hapus barang ${i+1}">${ico('close')}</button></div>
+   ${r.uncertain?'<small style="color:var(--amber)">Bacaan kurang jelas. Cocokkan nama dan Qty.</small>':''}
+   ${snippets294.get(r)?`<div style="display:grid;grid-template-columns:1fr 23%;gap:8px;align-items:start;margin:6px 0">${snippets294.get(r).map((src,j)=>src?`<img alt="${j?'Qty':'Nama barang'} pada foto" style="display:block;width:100%;border-radius:6px" src="${src}">`:'').join('')}</div>`:''}
    <label>Nama di faktur<textarea rows="2" maxlength="160" placeholder="Opsional jika pilih SKU langsung" data-name29="${i}">${esc(r.name)}</textarea></label>
    <button class="match29" data-match29="${i}"><span>${v?skuText29(v):'Pilih SKU gudang'}</span>${ico('right')}</button>
    ${v?.part281?`<small>Komponen · ${esc(v.part281)}</small>`:body?`<label>Tutup ${desc28(body)}<select data-lid29="${i}"><option value="">Pilih tutup</option>${body==='cup'?'<option value="none" '+(r.cap==='none'?'selected':'')+'>Tanpa tutup</option>':''}${lids28(body).map(c=>`<option value="${c.id}" ${c.id===r.cap?'selected':''}>${join(info28(c).label,N(c.stock)+' pcs')}</option>`).join('')}</select></label>`:''}
@@ -3797,7 +3920,7 @@ function edit29(p,focus){
  const dirty=()=>{p.checked=false;$('#confirm29').checked=false};
  $('#delete29').onclick=()=>{if(confirm('Hapus lembar ini dari antrean?')){pages.splice(pages.indexOf(p),1);render();scanHome29()}};
  $('#one29').onclick=()=>{p.page=p.total='1';p.checked=false;edit29(p)};
- document.querySelectorAll('[data-num29]').forEach(t=>t.oninput=()=>{dirty();if(t.dataset.num29==='no'&&$('#use293'))$('#use293').hidden=true;p[t.dataset.num29]=t.value.trim()});
+ document.querySelectorAll('[data-num29]').forEach(t=>t.oninput=()=>{dirty();if(t.dataset.num29==='no'&&p.suggestion){p.suggestion='';$('#use293')?.remove();p.message='Cek nomor, halaman, dan semua barang dengan faktur.';}p[t.dataset.num29]=t.value.trim()});
  p.rows.forEach((r,i)=>{
   const field=k=>$('['+'data-'+k+'29="'+i+'"]');
   field('rm').onclick=()=>{p.rows.splice(i,1);p.checked=false;edit29(p)};
