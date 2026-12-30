@@ -727,3 +727,15 @@ dialog{overflow-y:auto;overflow-x:hidden}
 #body [data-edit29] .grow,#suggest29 .grow{overflow-wrap:anywhere}
 .busy #body input,.busy #body select{pointer-events:none}
 
+
+/* Batch capture and totals */
+.stats297{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:18px;background:var(--pale);padding:15px 4px;margin:12px 0 0;text-align:center;font-size:12px;color:var(--muted)}
+.stats297 div+div{border-left:1px solid var(--line)}
+.stats297 b{display:block;color:var(--brand);font-size:clamp(16px,5vw,22px);margin:0 0 4px;overflow-wrap:anywhere}
+.stats297 small{font-size:inherit}
+.warn297:not([hidden]),.match297{display:block;margin:8px 0;color:var(--amber);font-size:13px;line-height:1.45}
+.match297{color:var(--green)}
+#live297:not([hidden]){display:block;border-radius:16px;margin:12px auto;width:100%;background:#111;object-fit:contain;max-height:44vh}
+#last297{margin-bottom:0}
+#burst297{grid-column:1/-1;background:var(--brand);color:var(--paper);box-shadow:none}
+#body .hero29 #burst297{color:white;background:#2056df}

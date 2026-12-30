@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.6</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.7</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -180,7 +180,7 @@ function showBarcode(v){
  }
 }
 let cam24;
-function stopScanner(){if(cam24)cam24.getTracks().forEach(t=>t.stop());cam24=null}
+function stopScanner(){stop297();if(cam24)cam24.getTracks().forEach(t=>t.stop());cam24=null}
 dialog.addEventListener('close',()=>{if(!dialog.open)stopScanner()});
 window.addEventListener('pagehide',stopScanner);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&$('#scanVideo'))closeSheet()});
@@ -2723,7 +2723,7 @@ function loginError(error) {
   if (/rate limit/i.test(reason)) return 'Terlalu banyak percobaan. Tunggu sebentar sebelum masuk lagi.';
   return 'Gagal memuat akun. Coba lagi atau hubungi Leader.';
 }
-function signedOut(){forget296();
+function signedOut(){
  $('#pending').textContent='';$('#pending').hidden=true;
  $('#login').reset();$('#pass').type='password';$('#eye').innerHTML=ico('eye');
  cleanPrint26();
@@ -3673,7 +3673,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.6 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.7 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
@@ -3770,16 +3770,22 @@ function clips294(f,p){
 }
 
 
-async function scan29(files,original=null,rotate=false,points=null){
+async function scan29(files,original=null,rotate=false,points=null,cam=null){
  const state=draft29(),session=epoch;
- if(!original&&files.length+state.pages.length>20)return toast('Maksimal 20 lembar sekali proses.');
- let worker,loadError,first=original;
+ if(!current297(state))return;
+ if(!original&&files.length+state.pages.length>limit297)return toast('Maksimal '+limit297+' lembar di antrean.');
+ if(busy)return;
+ let worker=cam?.worker,loadError,first=original;
+ if(cam)cam.worker=null;
  await run(async()=>{
-  sheet('Scan faktur','<div class="hero29">'+ico('scan')+'<b id="read29">Menyiapkan foto…</b><small>Foto diproses di HP. Tetap buka layar ini.</small></div>');
-  const progress=s=>{if($('#read29'))$('#read29').textContent=s};
+  if(!cam)sheet('Scan faktur','<div class="hero29">'+ico('scan')+'<b id="read29">Menyiapkan foto…</b><small>Foto diproses di HP. Tetap buka layar ini.</small></div>');
+  const progress=s=>{
+   const el=cam?(cam===camera297&&$('#last297')):$('#read29');
+   if(el)el.textContent=s
+  };
   try{
    for(const file of files){
-    if(session!==epoch)return;
+    if(session!==epoch||!current297(state))return;
     const p=original||page29(),src=file?URL.createObjectURL(file):p.preview;
     if(!original){p.file=file;p.scanning296=true;state.pages.push(p);if(!first)first=p}
     p.checked=false;save296(state);
@@ -3866,7 +3872,7 @@ async function scan29(files,original=null,rotate=false,points=null){
      p.no=result.no||result.suggestion||'';p.page=result.page;p.total=result.total;
      p.rows=result.rows.length?result.rows.map(r=>{
       const item=row29(r.name,r.qty);
-      if(r.checkSize){item.id='';item.remember=false}
+      if(r.checkSize){item.id='';item.remember=false;item.auto297=false}
       return {...item,uncertain:r.uncertain,checkSize:r.checkSize}
      }):[row29()];
      try{clips294(source,p)}catch{snippets294.delete(p)}
@@ -3880,30 +3886,38 @@ async function scan29(files,original=null,rotate=false,points=null){
       delete p.scanning296;
       const task=cache296(state,p);
       save296(state);
-      await task;save296(state)
+      await task;save296(state);
+      if(p.photo296&&!state.unsaved&&(cam||p!==first)){
+       delete p.file;delete p.preview;snippets294.delete(p);for(const r of p.rows)snippets294.delete(r)
+      }
      }
     }
    }
-  }finally{if(worker)worker.terminate()}
-  if(session===epoch&&first){render();edit29(first)}
+  }finally{
+   if(cam&&camera297===cam)cam.worker=worker;
+   else if(worker)worker.terminate()
+  }
+  if(session===epoch&&first&&!cam){render();edit29(first)}
+  if(cam&&camera297!==cam&&session===epoch){render();if(dialog.open)scanHome29()}
  })
 }
 
 
-// Synchronous text checkpoint per tab, project and signed-in user. No posting on restore.
+// Synchronous text checkpoint per browser, project and signed-in user. No posting on restore.
 const storage296=()=>local272()+':invoice:1';
 function status296(s){
+ if(s.conflict297)return 'Draf berubah di tab lain. Muat ulang sebelum lanjut.';
  if(s.unsaved)return 'Draf belum tersimpan. Jangan refresh atau tutup tab ini.';
  if(s.pages.some(p=>p.pending296))return 'Pengiriman terputus. Cek nomor faktur di riwayat sebelum melanjutkan.';
  if(s.pages.some(p=>p.scanning296))return 'Scan terputus. Buka lembar, lalu baca ulang atau lengkapi isian.';
  if(s.pages.some(p=>p.noPhoto296))return 'Isian tersimpan. Ada foto yang tidak bisa dipulihkan setelah refresh.';
- return s.pages.length?'Draf tersimpan di tab ini · Bisa lanjut setelah refresh.':'Draf otomatis tersimpan di tab ini saat diisi.'
+ return s.pages.length?'Draf tersimpan di browser ini · Bisa lanjut besok.':'Draf otomatis tersimpan di browser ini saat diisi.'
 }
 function note296(s){
  return `<small class="note29" id="save296" role="status">${status296(s)}</small>`
 }
 function save296(s=ui.scan29){
- if(!s||!user||s!==ui.scan29)return;
+ if(!s||!user||!current297(s))return;
  try{
   const key=storage296();
   const keys=new Set(s.pages.filter(p=>canonical29(p.no)).map(p=>key29(p.no)));
@@ -3912,10 +3926,15 @@ function save296(s=ui.scan29){
    if(!p.checked)delete p.lids296;
    if(p.scanning296&&p.rows.some(r=>r.name||r.id||r.qty))delete p.scanning296
   }
-  if(!s.pages.length){sessionStorage.removeItem(key);s.zones.clear()}
+  if(!s.pages.length){localStorage.removeItem(key);s.base297=null;s.zones.clear()}
   else{
    const pages=s.pages.map(({file,preview,...p})=>p);
-   sessionStorage.setItem(key,JSON.stringify({pages,zones:[...s.zones]}))
+   const raw=JSON.stringify({pages,zones:[...s.zones]});
+   if(raw!==s.base297)localStorage.setItem(key,raw);
+   s.base297=raw
+  }
+  if(s.migrating297){
+   sessionStorage.removeItem(key);s.migrating297=false
   }
   s.unsaved=false
  }catch{
@@ -3929,24 +3948,37 @@ for(const type of ['input','change'])document.addEventListener(type,e=>{
  if(e.target.matches?.('[data-num29],[data-name29],[data-units29],[data-lid29],[data-save29],[data-bin29]'))save296()
 });
 function restore296(){
- let data;
- try{data=JSON.parse(sessionStorage.getItem(storage296())||'null')}
- catch{toast('Draf faktur tidak bisa dibuka.');return}
+ let data,raw,legacy;
+ try{
+  raw=localStorage.getItem(storage296());
+  legacy=sessionStorage.getItem(storage296());
+  data=JSON.parse(raw||legacy||'null')
+ }catch{toast('Draf faktur tidak bisa dibuka.');return}
  if(!data)return;
  try{
   const {pages,zones}=data;
-  if(!Array.isArray(pages)||pages.length>20||!pages.every(p=>typeof p.no==='string'&&Array.isArray(p.rows)&&p.rows.every(r=>typeof r.name==='string'&&typeof r.qty==='string')))throw Error();
-  ui.scan29={pages,zones:new Map(zones)};
+  if(!Array.isArray(pages)||pages.length>limit297||!pages.every(p=>typeof p.no==='string'&&Array.isArray(p.rows)&&p.rows.every(r=>typeof r.name==='string'&&typeof r.qty==='string')))throw Error();
+  ui.scan29={pages,zones:new Map(zones),base297:raw,migrating297:!!legacy};
+  if(legacy&&raw&&raw!==legacy){
+   // Include still-open 2.9.6 pages once when another tab has migrated first.
+   const earlier=JSON.parse(legacy);
+   const extra=earlier.pages.filter(old=>!pages.some(p=>JSON.stringify(old)===JSON.stringify(p)));
+   if(pages.length+extra.length>limit297){
+    ui.scan29.migrating297=false;
+    toast('Draf lama masih ada di tab ini. Selesaikan antrean lalu muat ulang.')
+   }else pages.push(...extra)
+  }
+  if(ui.scan29.migrating297)save296();
  }catch{toast('Draf tidak terbaca. Periksa faktur sebelum mengisi ulang.')}
 }
 async function reconcile296(session){
  const s=ui.scan29;
- if(!s||session!==epoch)return;
+ if(!s||session!==epoch||!current297(s))return;
  const pending=s.pages.filter(p=>p.pending296&&canonical29(p.no)&&key29(p.no)===p.pending296);
  if(!pending.length)return;
  try{
   const seen=await existing29([...new Set(pending.map(p=>p.pending296))]);
-  if(session!==epoch||ui.scan29!==s||dialog.open)return;
+  if(session!==epoch||ui.scan29!==s||dialog.open||!current297(s))return;
   const posted=pending.filter(p=>seen.some(r=>r.request_id===p.pending296&&r.actor_id===user.id));
   if(posted.length){
    s.pages=s.pages.filter(p=>!posted.includes(p));
@@ -3956,11 +3988,12 @@ async function reconcile296(session){
  }catch{} // Review and submit both recheck request IDs.
 }
 
-// Keep large image data out of the synchronous checkpoint. Only the tab holds
-// the key for each encrypted preview. Sweep abandoned images on the next visit.
+// Keep large image data out of the synchronous checkpoint. Retain linked photos across restarts.
+// Sweep only unreferenced photos for the authenticated user.
 let db296;
 function photos296(){
  if(!db296)db296=new Promise((resolve,reject)=>{
+  const owner=storage296();
   const req=indexedDB.open('sf-scan-cache-296',1);
   req.onupgradeneeded=()=>req.result.createObjectStore('images').createIndex('time','time');
   req.onerror=req.onblocked=()=>reject(Error());
@@ -3968,7 +4001,13 @@ function photos296(){
    const db=req.result;
    db.onversionchange=()=>{db.close();db296=null};
    const old=db.transaction('images','readwrite').objectStore('images').index('time').openKeyCursor(IDBKeyRange.upperBound(Date.now()-86400000));
-   old.onsuccess=()=>{const cur=old.result;if(cur){old.source.objectStore.delete(cur.primaryKey);cur.continue()}};
+   old.onsuccess=()=>{const cur=old.result;if(cur){try{
+    const id=String(cur.primaryKey);
+    if(id.startsWith(owner+':')){
+     const saved=JSON.parse(localStorage.getItem(owner)||sessionStorage.getItem(owner)||'{"pages":[]}');
+     if(!saved.pages.some(p=>p.photo296&&imageKey296(owner,p.photo296)===id))old.source.objectStore.delete(cur.primaryKey)
+    }
+   }catch{}cur.continue()}};
    resolve(db)
   }
  });
@@ -3992,7 +4031,7 @@ function dropPhoto296(p){
  imageStore296('delete',id).catch(()=>{})
 }
 async function cache296(s,p){
- if(!p.preview||s!==ui.scan29)return;
+ if(!p.preview||!current297(s))return;
  dropPhoto296(p);
  p.noPhoto296=true;
  const owner=storage296();
@@ -4009,6 +4048,9 @@ async function cache296(s,p){
 }
 async function resume296(p){
  const s=ui.scan29;
+ for(const other of s.pages)if(other!==p&&other.photo296&&other.preview&&!s.unsaved){
+  delete other.file;delete other.preview;snippets294.delete(other);for(const r of other.rows)snippets294.delete(r)
+ }
  if(p.scanning296){delete p.scanning296;p.message='Scan terputus. Baca ulang jika foto tersedia atau lengkapi secara manual.'}
  if(!p.photo296||p.preview)return edit29(p);
  const meta=p.photo296,key=imageKey296(storage296(),meta),trigger=$('#review29');
@@ -4023,15 +4065,215 @@ async function resume296(p){
  }catch{p.noPhoto296=true}
  if(s===ui.scan29&&s.pages.includes(p)&&dialog.open&&trigger===$('#review29'))edit29(p)
 }
-function forget296(){
- if(!user)return;
- for(const p of ui.scan29?.pages||[])dropPhoto296(p);
- try{sessionStorage.removeItem(storage296())}catch{}
+
+
+// v2.9.7 • unposted invoice drafts stay on this browser and belong to one account.
+const limit297=60;
+function current297(s){
+ if(!user||s!==ui.scan29)return false;
+ try{
+  if((s.base297??null)===localStorage.getItem(storage296()))return true
+ }catch{return true}
+ s.conflict297=true;
+ const label=$('#save296');
+ if(label)label.textContent=status296(s);
+ toast('Draf berubah di tab lain. Muat ulang untuk membuka versi tersimpan.');
+ return false
+}
+window.addEventListener('storage',e=>{
+ if(!user||e.key!==storage296())return;
+ const s=ui.scan29;
+ if(s&&(s.unsaved||busy||dialog.open)){current297(s);return}
+ delete ui.scan29;restore296();
+ if(!dialog.open&&!busy&&['home','moves'].includes(ui.page))render()
+});
+function clear297(s){
+ if(!current297(s)||!confirm('Hapus semua '+s.pages.length+' lembar draf dari browser ini? Riwayat dan stok tetap sama.'))return;
+ const old=s.pages;
+ s.pages=[];save296(s);
+ if(s.unsaved){s.pages=old;return}
+ for(const p of old)dropPhoto296(p);
+ s.seen297=new Set();render();scanHome29()
+}
+// Exact normalized aliases only. Retain numeric sizes, model codes and colors.
+const normalized297=name=>compactUnit295(alias29(name).replace(/(\d),(\d)/g,'$1.$2').replace(/(\d)\s*(?:×|x)\s*(?=\d)/g,'$1x'));
+function learn297(pages){
+ const map=aliases29(),changes=new Map();
+ for(const p of pages)for(const r of p.rows){
+  if(!r.name.trim()||(!r.remember&&r.checkSize))continue;
+  const k=normalized297(r.name),id=r.remember?r.id:'';
+  changes.set(k,changes.has(k)&&changes.get(k)!==id?'':id)
+ }
+ for(const k of [...map.keys()])if(changes.has(normalized297(k)))map.delete(k);
+ for(const [k,id] of changes)if(id)map.set(k,id);
+ localStorage.setItem(local272()+':alias29',JSON.stringify([...map].slice(-1500)))
+}
+function match297(name,known){
+ if(!name.trim())return '';
+ const k=normalized297(name),choices=new Set();
+ for(const p of ui.scan29?.pages||[])if(p.checked)for(const r of p.rows){
+  if(normalized297(r.name)===k)choices.add(r.remember?r.id:'')
+ }
+ if(!choices.size)for(const [other,id] of (known||aliases29()))if(typeof other==='string'&&normalized297(other)===k)choices.add(id);
+ const [id]=choices;
+ return choices.size===1&&vs.some(v=>v.id===id)?id:''
+}
+function rematch297(s){
+ const known=aliases29();
+ for(const p of s.pages)if(!p.checked)for(const r of p.rows){
+  if(r.checkSize||!r.remember||(!r.auto297&&r.id))continue;
+  const id=match297(r.name,known);
+  if(id!==r.id){r.id=id;r.cap=''}
+  r.auto297=!!id
+ }
+}
+const invoiceKey297=p=>canonical29(p.no)?key29(p.no):'';
+function alert297(s,p){
+ const k=invoiceKey297(p);
+ if(!k)return '';
+ if(s.seen297?.has(k))return 'Faktur sudah tercatat oleh tim. Cek riwayat sebelum lanjut.';
+ const others=s.pages.filter(x=>x!==p&&invoiceKey297(x)===k);
+ if(!others.length)return '';
+ if(others.some(x=>+p.page&&+x.page===+p.page))return 'Duplikat di antrean · Halaman yang sama sudah ada.';
+ if(others.some(x=>+p.total&&+x.total&&+p.total!==+x.total))return 'Total halaman berbeda untuk nomor ini.';
+ if(others.some(x=>!+x.page||!+p.page))return 'Nomor sama di antrean. Cek halaman agar tidak dobel.';
+ return ''
+}
+function warnings297(s){
+ if(s!==ui.scan29)return;
+ for(const el of document.querySelectorAll('[data-warn297]')){
+  const p=s.pages[Number(el.dataset.warn297)];
+  if(!p)continue;
+  el.textContent=alert297(s,p);el.hidden=!el.textContent
+ }
+ const info=$('#dupes297');
+ if(info){
+  const n=$('#delete29')?0:s.pages.filter(p=>alert297(s,p)).length;
+  info.textContent=[n?n+' lembar perlu dicek ulang.':'',s.offline297?'Riwayat belum terhubung. Cek ulang saat meninjau stok.':''].filter(Boolean).join(' ');
+  info.hidden=!info.textContent
+ }
+}
+let debounce297;
+function check297(s,subset=s.pages,delay=0){
+ warnings297(s);
+ const keys=[...new Set(subset.map(invoiceKey297).filter(Boolean))];
+ if(!keys.length)return;
+ if(delay){clearTimeout(debounce297);debounce297=setTimeout(()=>{if(ui.scan29===s)check297(s,subset)},delay);return}
+ const tick=s.check297=(s.check297||0)+1;
+ (async()=>{
+  try{
+   const seen=await existing29(keys);
+   if(ui.scan29!==s||tick!==s.check297)return;
+   s.offline297=false;s.seen297=s.seen297||new Set();
+   for(const key of keys)s.seen297.delete(key);
+   for(const r of seen)s.seen297.add(r.request_id)
+  }catch{if(tick===s.check297)s.offline297=true}
+  warnings297(s)
+ })()
+}
+function queue297(s){
+ const numbers=new Set(s.pages.map(invoiceKey297).filter(Boolean));
+ const lines=s.pages.flatMap(p=>p.rows.filter(r=>r.name||r.id||r.qty));
+ const total=lines.reduce((sum,r)=>sum+(/^[1-9]\d{0,8}$/.test(r.qty)?Number(r.qty):0),0);
+ const checked=s.pages.filter(p=>p.checked).length;
+ return `<div class="stats297">${[['Faktur',numbers.size],['Baris barang',lines.length],['Pcs tertulis',total]].map(([l,v])=>`<div><b>${N(v)}</b><small>${l}</small></div>`).join('')}</div><small class="note29">${checked} dari ${s.pages.length} lembar dicek · Qty terisi sebelum cek duplikat dan komponen.</small>`
+}
+function totals297(groups){
+ const ids=new Set();let units=0,missing=false;
+ for(const g of groups)for(const v of g.lines.keys()){
+  ids.add(v.id);
+  const qty=count291(g,v);
+  if(qty==null)missing=true;else units+=qty
+ }
+ $('#total297').innerHTML=`<div class="stats297"><div><b>${groups.length}</b>Faktur</div><div><b>${ids.size}</b>SKU</div><div><b>${missing?'—':N(units)}</b>Pcs keluar</div></div><small class="note29">${missing?'Pilih cara hitung tutup untuk melihat total.':'Total sudah termasuk komponen dan pilihan tutup.'}</small>`
+}
+
+
+let camera297;
+function stop297(){
+ const cam=camera297;
+ if(!cam)return;
+ camera297=null;
+ cam.stream?.getTracks().forEach(t=>t.stop());
+ cam.worker?.terminate()
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&camera297?.stream){
+  stop297();
+  if(!busy&&dialog.open)scanHome29()
+ }
+});
+async function burst297(){
+ const s=draft29();
+ if(!current297(s))return;
+ if(s.pages.length>=limit297)return toast('Antrean penuh. Periksa antrean.');
+ sheet('Scan beruntun',`<div class="row"><b id="count297"></b><button class="text" id="finish297">Lihat antrean ${ico('right')}</button></div>
+ <video id="live297" autoplay muted playsinline></video>
+ <div id="last297" class="card29" role="status"></div>
+ <small id="dupes297" class="warn297" hidden></small>
+ <button class="primary wide" id="snap297" disabled>${ico('scan')} Foto lembar</button>
+ <input type="file" accept="image/*" capture="environment" id="native297" hidden>
+ <button class="text wide" id="fallback297">Pakai kamera HP</button>
+ ${note296(s)}`);
+ const cam=camera297={},video=$('#live297'),snap=$('#snap297'),native=$('#native297'),last=$('#last297'),count=$('#count297');
+ count.textContent=s.pages.length+' / '+limit297+' lembar';
+ last.textContent='Menyiapkan kamera…';
+ const ready=()=>{
+  snap.disabled=s.pages.length>=limit297||!!s.conflict297;
+  if(snap.disabled)snap.textContent='Periksa antrean'
+ };
+ function fallback(){
+  cam.stream?.getTracks().forEach(t=>t.stop());cam.stream=null;cam.native=true;
+  video.hidden=true;$('#fallback297').hidden=true;
+  last.textContent='Ketuk Foto lembar untuk membuka kamera HP. Setiap hasil masuk ke draf.';
+  ready()
+ }
+ async function read(file){
+  if(!file||camera297!==cam||busy||!current297(s))return;
+  snap.disabled=true;
+  const n=s.pages.length;
+  await scan29([file],null,false,null,cam);
+  if(camera297!==cam)return;
+  ready();
+  if(n===s.pages.length){last.textContent='Lembar belum masuk. Coba lagi.';return}
+  const p=s.pages[n];
+  count.textContent=s.pages.length+' / '+limit297+' lembar';
+  last.innerHTML=`<b>${p.no?'Faktur '+esc(p.no):'Nomor belum terbaca'}</b><small class="note29">${p.rows.filter(r=>r.qty||r.name).length} baris terbaca · Periksa di antrean</small><small class="warn297" data-warn297="${n}" hidden></small>`;
+  if(!snap.disabled)snap.innerHTML=ico('scan')+' Foto berikutnya';
+  check297(s);render()
+ }
+ $('#finish297').onclick=()=>{if(!busy)scanHome29()};
+ $('#fallback297').onclick=()=>{if(!busy)fallback()};
+ native.onchange=()=>{const file=native.files[0];native.value='';void read(file)};
+ snap.onclick=async()=>{
+  if(busy||camera297!==cam||!current297(s))return;
+  if(cam.native){native.click();return}
+  snap.disabled=true;
+  try{
+   const canvas=document.createElement('canvas');
+   canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+   if(!canvas.width||!canvas.height)throw Error();
+   canvas.getContext('2d').drawImage(video,0,0);
+   const blob=await new Promise(res=>canvas.toBlob(res,'image/jpeg',.96));
+   if(!blob)throw Error();
+   await read(blob)
+  }catch{if(camera297===cam)fallback()}
+ };
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1920}}});
+  if(camera297!==cam||cam.native||document.hidden){stream.getTracks().forEach(t=>t.stop());if(camera297===cam)fallback();return}
+  video.srcObject=cam.stream=stream;
+  await video.play();
+  if(camera297===cam&&!cam.native){
+   last.textContent='Pastikan seluruh faktur masuk bingkai. Tunggu sampai tombol foto aktif lagi untuk lembar berikutnya.';
+   ready()
+  }
+ }catch{if(camera297===cam)fallback()}
 }
 
 
 
-// Invoice pages and photographs live only for this session. No photos or OCR text in RPCs.
+// Drafts are local to this browser, project and account. No photos or OCR text in RPCs.
 const draft29=()=>ui.scan29||(ui.scan29={pages:[],zones:new Map()});
 const canonical29=n=>/^\d{1,15}$/.test(n)?String(n).replace(/^0+/,''):'';
 // One warehouse-wide request ID per invoice across devices, reserved UUID v8 range.
@@ -4047,10 +4289,8 @@ function aliases29(){
 const alias29=s=>s.trim().toLowerCase().replace(/\s+/g,' ');
 const compactUnit295=key=>key.replace(/(\d) (liter|litre|ml|gram|kg|mm|cm)\b/g,'$1$2');
 function row29(name='',qty=''){
- const aliases=aliases29(),key=alias29(name);
- // Older invoices may use a joined unit, e.g. 250ML instead of 250 ML.
- const id=name&&(aliases.get(key)||aliases.get(compactUnit295(key)));
- return {name,qty,id:vs.some(v=>v.id===id)?id:'',cap:'',remember:true}
+ const id=match297(name);
+ return {name,qty,id,auto297:!!id,cap:'',remember:true}
 }
 const page29=()=>({no:'',page:'',total:'',rows:[row29()],checked:false});
 function validatePage29(p){
@@ -4134,6 +4374,11 @@ function plans29(groups,zones){
  })
 }
 async function existing29(keys){
+ if(keys.length>20){
+  const found=[];
+  for(let i=0;i<keys.length;i+=20)found.push(...await existing29(keys.slice(i,i+20)));
+  return found
+ }
  const {error,data}=await db.from('stock_batches').select('request_id,actor_id,created_at,sf_plan').in('request_id',keys);
  if(error)throw Error('Belum bisa cek faktur tim. Periksa koneksi dan pengaturan lokasi 2.3.');
  return data
@@ -4143,18 +4388,25 @@ function scanHome29(){
  save296(state);
  sheet('Scan faktur',`<div class="hero29"><span class="tile blue">${ico('scan')}</span><b>Barang keluar</b><small>Foto satu lembar penuh, lurus dan terang. Pastikan nomor di pojok bawah terlihat.</small>
  <input type="file" id="cam29" accept="image/*" capture="environment" hidden><input type="file" id="files29" accept="image/*" multiple hidden>
- <div class="pair29"><button class="primary" id="take29">${ico('scan')} Kamera</button><button class="soft" id="pick29">${ico('upload')} Galeri</button></div></div>
+ <button class="primary wide" id="burst297">${ico('scan')} Scan beruntun</button>
+ <div class="pair29"><button class="soft" id="take29">${ico('scan')} Kamera</button><button class="soft" id="pick29">${ico('upload')} Galeri</button></div></div>
  <div class="row"><button class="text" id="manual29">${ico('plus')} Isi manual</button><button class="text" data-history29>${ico('history')} Cek faktur</button></div>
  ${note296(state)}
- <div class="row group"><h2>Antrean</h2><small>${pages.length} / 20 lembar</small></div>
- ${pages.map((p,i)=>`<button class="row item" data-edit29="${i}"><span class="tile ${p.checked?'green':'amber'}">${ico(p.checked?'check':'warn')}</span><span class="grow"><b>${p.no?'Faktur '+esc(p.no):'Lembar '+(i+1)}</b><small>Hal. ${esc(p.page)||'?'}/${esc(p.total)||'?'} · ${p.rows.length} baris · ${p.checked?'Dicek':'Perlu dicek'}</small></span>${ico('right')}</button>`).join('')}
+ <div class="row group"><h2>Antrean</h2><small>${pages.length} / ${limit297} lembar</small></div>
+ ${pages.length?queue297(state):''}
+ <small class="warn297" role="status" id="dupes297" hidden></small>
+ ${pages.map((p,i)=>`<button class="row item" data-edit29="${i}"><span class="tile ${p.checked?'green':'amber'}">${ico(p.checked?'check':'warn')}</span><span class="grow"><b>${p.no?'Faktur '+esc(p.no):'Lembar '+(i+1)}</b><small>Hal. ${esc(p.page)||'?'}/${esc(p.total)||'?'} · ${p.rows.length} baris · ${p.checked?'Dicek':'Perlu dicek'}</small><small class="warn297" data-warn297="${i}" hidden></small></span>${ico('right')}</button>`).join('')}
  ${pages.length?`<button class="primary wide" id="review29">Tinjau stok keluar ${ico('arrow')}</button>`:''}
- <small class="note29">Gunakan nomor unik di seluruh tim. Foto diproses di HP. Gunakan tab yang sama. Draf dihapus saat keluar akun. Foto cadangan berlaku hingga 24 jam. Stok berubah setelah konfirmasi akhir.</small>`);
+ ${pages.length?'<button class="text wide red" id="clear297">Kosongkan draf</button>':''}
+ <small class="note29">Draf dan foto tetap di browser ini untuk akunmu, termasuk setelah keluar akun. Hapus draf jika HP dipakai bersama. Stok berubah setelah konfirmasi akhir.</small>`);
+ $('#burst297').onclick=burst297;
+ if($('#clear297'))$('#clear297').onclick=()=>clear297(state);
+ check297(state);
  for(const [btn,input] of [['#take29','#cam29'],['#pick29','#files29']]){
   const el=$(input);$(btn).onclick=()=>el.click();el.onchange=()=>{if(el.files.length)scan29([...el.files])}
  }
  $('#manual29').onclick=()=>{
-  if(pages.length>=20)return toast('Antrean penuh.');
+  if(pages.length>=limit297)return toast('Antrean penuh.');
   const p=page29();pages.push(p);render();edit29(p)
  };
  document.querySelectorAll('[data-edit29]').forEach(b=>b.onclick=()=>resume296(pages[b.dataset.edit29]));
@@ -4173,7 +4425,7 @@ function pick29(p,r){
   }
   $('#suggest29').innerHTML=list.slice(0,40).map((v,i)=>`<button class="row item" data-choice29="${i}"><span class="grow"><b>${esc(v.name)}</b><small>${join(info28(v).label,v.sku)}</small></span><b>${N(v.stock)}</b></button>`).join('')||empty('SKU belum ditemukan. Tambahkan di Produk dulu.');
   document.querySelectorAll('[data-choice29]').forEach(b=>b.onclick=()=>{
-   r.id=list[b.dataset.choice29].id;r.cap='';p.checked=false;edit29(p,r)
+   r.id=list[b.dataset.choice29].id;r.auto297=false;r.cap='';p.checked=false;edit29(p,r)
   })
  };
  $('#look29').oninput=refresh;refresh()
@@ -4213,6 +4465,8 @@ function edit29(p,focus){
  sheet('Periksa lembar '+(pages.indexOf(p)+1),`<div class="row"><button class="text" data-scan29>‹ Antrean</button>
  <button class="text red" id="delete29">Hapus lembar</button></div>
  ${note296(state)}
+ <small class="warn297" role="status" data-warn297="${pages.indexOf(p)}" hidden></small>
+ <small id="dupes297" class="warn297" hidden></small>
  ${p.preview?`<button id="photo29" aria-label="Perbesar foto"><img alt="Lembar faktur"></button>
  <small>Ketuk foto untuk zoom</small>
  <div class="pair29"><button class="soft" id="retry292">${ico('refresh')} Baca ulang</button><button id="turn29" class="text">Putar & baca</button></div>`:''}
@@ -4230,6 +4484,7 @@ function edit29(p,focus){
    ${snippets294.get(r)?`<div style="display:grid;grid-template-columns:1fr 23%;gap:8px;align-items:start;margin:6px 0">${snippets294.get(r).map((src,j)=>src?`<img alt="${j?'Qty':'Nama barang'} pada foto" style="display:block;width:100%;border-radius:6px" src="${esc(src)}">`:'').join('')}</div>`:''}
    <label>Nama di faktur<textarea rows="2" maxlength="160" placeholder="Opsional jika pilih SKU langsung" data-name29="${i}">${esc(r.name)}</textarea></label>
    <button class="match29" data-match29="${i}"><span>${v?skuText29(v):'Pilih SKU gudang'}</span>${ico('right')}</button>
+   ${v&&r.auto297?'<small class="match297">SKU otomatis · Cek lagi ukuran dan warna</small>':''}
    ${v?.part281?`<small>Komponen · ${esc(v.part281)}</small>`:body?`<label>Tutup ${desc28(body)}<select data-lid29="${i}"><option value="">Pilih tutup</option>${body==='cup'?'<option value="none" '+(r.cap==='none'?'selected':'')+'>Tanpa tutup</option>':''}${lids28(body).map(c=>`<option value="${c.id}" ${c.id===r.cap?'selected':''}>${join(info28(c).label,N(c.stock)+' pcs')}</option>`).join('')}</select></label>`:''}
    <div class="row"><label class="check29"><input type="checkbox" data-save29="${i}" ${r.remember?'checked':''}>Ingat nama & SKU di HP ini</label>
    <label class="qty29">Qty (pcs)<input inputmode="numeric" maxlength="9" data-units29="${i}" value="${esc(r.qty)}"></label></div>
@@ -4238,6 +4493,7 @@ function edit29(p,focus){
  <button id="add29" class="soft wide">${ico('plus')} Tambah baris</button>
  <label class="check29"><input id="confirm29" type="checkbox" ${p.checked?'checked':''}>Nomor, halaman, semua barang, varian dan jumlah pcs sudah sesuai faktur.</label>
  <button id="keep29" class="primary wide">${ico('check')} Simpan ke antrean</button>`);
+ check297(state,[p]);
   if($('#use293'))$('#use293').onclick=()=>{p.no=p.suggestion;p.suggestion='';p.checked=false;p.message='Cek nomor, halaman, dan semua barang dengan faktur.';edit29(p)};
  if(p.preview){
   $('#mark293').onclick=()=>mark293(p);
@@ -4254,9 +4510,9 @@ function edit29(p,focus){
   }
  }
  const dirty=()=>{p.checked=false;$('#confirm29').checked=false};
- $('#delete29').onclick=()=>{if(confirm('Hapus lembar ini dari antrean?')){dropPhoto296(p);pages.splice(pages.indexOf(p),1);save296(state);render();scanHome29()}};
+ $('#delete29').onclick=()=>{if(current297(state)&&confirm('Hapus lembar ini dari antrean?')){dropPhoto296(p);pages.splice(pages.indexOf(p),1);save296(state);render();scanHome29()}};
  $('#one29').onclick=()=>{p.page=p.total='1';p.checked=false;edit29(p)};
- document.querySelectorAll('[data-num29]').forEach(t=>t.oninput=()=>{dirty();if(t.dataset.num29==='no'&&p.suggestion){p.suggestion='';$('#use293')?.remove();p.message='Cek nomor, halaman, dan semua barang dengan faktur.';}p[t.dataset.num29]=t.value.trim()});
+ document.querySelectorAll('[data-num29]').forEach(t=>t.oninput=()=>{dirty();if(t.dataset.num29==='no'&&p.suggestion){p.suggestion='';$('#use293')?.remove();p.message='Cek nomor, halaman, dan semua barang dengan faktur.';}p[t.dataset.num29]=t.value.trim();check297(state,[p],400)});
  p.rows.forEach((r,i)=>{
   const field=k=>$('['+'data-'+k+'29="'+i+'"]');
   field('rm').onclick=()=>{p.rows.splice(i,1);p.checked=false;edit29(p)};
@@ -4265,22 +4521,30 @@ function edit29(p,focus){
    dirty();
    const value=e.target.value;
    if(r.id&&alias29(value)!==alias29(r.name)){
-    r.id='';r.cap='';r.name=value;
+    r.id='';r.auto297=false;r.cap='';r.name=value;
     const pos=e.target.selectionStart;
     edit29(p,r);const input=field('name');input.focus();input.setSelectionRange(pos,pos);
    }else r.name=value
   };
+  field('name').onchange=()=>{
+   if(!r.id&&r.remember&&!r.checkSize&&document.body.contains(field('name'))){
+    const id=match297(r.name);
+    if(id){r.id=id;r.auto297=true;edit29(p,r)}
+   }
+  };
   field('units').oninput=e=>{dirty();r.qty=e.target.value.trim()};
-  field('save').onchange=e=>r.remember=e.target.checked;
+  field('save').onchange=e=>{r.remember=e.target.checked};
   if(field('lid'))field('lid').onchange=e=>{dirty();r.cap=e.target.value}
  });
  $('#add29').onclick=()=>{const r=row29();p.rows.push(r);p.checked=false;edit29(p,r)};
  $('#keep29').onclick=()=>{
   try{
+   if(!current297(state))return;
    validatePage29(p);
+   if(state.seen297?.has(key29(p.no)))throw Error('Faktur sudah diproses oleh tim. Cek riwayat.');
    if(pages.some(q=>q!==p&&canonical29(q.no)===canonical29(p.no)&&+q.page===+p.page))throw Error('Halaman ini sudah ada di antrean. Cek nomor atau hapus salinan.');
    if(!$('#confirm29').checked)throw Error('Cocokkan dengan kertas lalu centang konfirmasi.');
-   p.checked=true;
+   p.checked=true;rematch297(state);
    const next=pages.find(x=>!x.checked);
    scanHome29();if(next)resume296(next)
   }catch(e){toast(e.message)}
@@ -4289,6 +4553,7 @@ function edit29(p,focus){
 }
 async function review29(){
  const state=draft29(),session=epoch;
+ if(!current297(state))return;
  if(getPending()||sessionStorage.getItem('stockflow_pending_bulk'))throw Error('Tinjau transaksi tertunda lebih dulu.');
  await load();if(session!==epoch)return;
  const groups=group29(state.pages);
@@ -4299,7 +4564,8 @@ async function review29(){
   return toast('Faktur '+g.no+' sudah diproses oleh '+who(seen[0].actor_id)+'. Hapus salinan dari antrean.')
  }
  const picks=[],caps=[];
- sheet('Tinjau stok keluar',`<button class="text" data-scan29>‹ Antrean</button><div class="hero29"><b>${groups.length} faktur · ${state.pages.length} lembar</b><small>Jumlah di bawah sudah termasuk komponen. Tiap faktur disimpan utuh. Jika satu gagal, proses berhenti dan yang sudah berhasil tetap tercatat.</small></div>
+ sheet('Tinjau stok keluar',`<button class="text" data-scan29>‹ Antrean</button><div class="hero29"><b>${groups.length} faktur · ${state.pages.length} lembar</b><small>Tiap faktur disimpan utuh. Jika satu gagal, proses berhenti dan yang sudah berhasil tetap tercatat.</small></div>
+ <div id="total297" aria-live="polite"></div>
  ${groups.map(g=>`<section class="card29"><b>Faktur ${esc(g.no)}</b>${[...g.lines].map(([v,n])=>{
   let selector='',lid='',amount='−'+N(n);
   if(g.overlap.has(v)){
@@ -4324,10 +4590,11 @@ async function review29(){
  ${note296(state)}
  <small class="note29">Pastikan nomor faktur belum pernah dipakai. Transaksi manual lama perlu dicek sendiri.</small>
  <button class="primary wide" id="send29">Potong stok · ${groups.length} faktur</button>`);
+ totals297(groups);
  document.querySelectorAll('[data-overlap291]').forEach(t=>t.onchange=()=>{
   const i=t.dataset.overlap291,{g,v}=caps[i];
   const overlap=g.overlap.get(v);
-  overlap.mode=t.value;
+  overlap.mode=t.value;totals297(groups);
   const p=g.pages[0];
   if(!p.lids296)p.lids296={};
   p.lids296[v.id]={choice:t.value,key:g.key,kit:overlap.kit,printed:overlap.printed};
@@ -4346,27 +4613,25 @@ async function post29(plans,state){
  let message='',failed=false;
  try{
   for(const {g,items} of plans){
-   if(epoch!==session)return;
+   if(epoch!==session||!current297(state))return;
    $('#send29').textContent='Menyimpan '+g.no+'…';
    if((await existing29([g.key])).length)throw Error('Nomor ini sudah dipakai.');
-   if(epoch!==session)return;
+   if(epoch!==session||!current297(state))return;
    // sf23_stock locks the request and enforces stock and bin revisions atomically.
    for(const p of g.pages)p.pending296=g.key;
    save296(state);
    await rpc('sf23_stock',{p_items:items,p_request_id:g.key,p_note:'[SF29] Faktur '+g.no});
    if(epoch!==session)return;
+   if(!current297(state)){
+    closeSheet();delete ui.scan29;restore296();render();
+    toast('Faktur '+g.no+' sudah tercatat. Cek draf terbaru sebelum lanjut.');return
+   }
    done.push(g.no);
    for(const p of g.pages)dropPhoto296(p);
    state.pages=state.pages.filter(p=>!g.pages.includes(p));
    save296(state);
    try{
-    const map=aliases29();
-    for(const p of g.pages)for(const r of p.rows)if(r.name.trim()){
-     const name=alias29(r.name);
-     if(r.remember)map.set(name,r.id);
-     else if(!r.checkSize){map.delete(name);map.delete(compactUnit295(name))}
-    }
-    localStorage.setItem(local272()+':alias29',JSON.stringify([...map].slice(-1500)))
+    learn297(g.pages)
    }catch{failed=true}
    // A preceding invoice can change revisions on the same SKU.
    for(const other of plans.slice(done.length))for(const item of other.items){
