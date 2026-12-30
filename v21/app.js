@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.1</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.2</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -3086,7 +3086,7 @@ function form29({width:W,height:H,data}){
   xs.push({x,ys})
  }
  let best=0,line=null;
- for(let j=-Math.floor(W*.1);j<=W*.1;j++){
+ for(let j=-Math.floor(W*.185);j<=W*.1;j++){
   const slope=j/W,bands=new Uint16Array(H);
   for(const {x,ys} of xs){const d=round((x-W/2)*slope);for(const y of ys)bands[y-d]++}
   const hits=[];
@@ -3106,7 +3106,7 @@ function form29({width:W,height:H,data}){
  if(w<W*.4||w>W*.94||Math.abs((b-a)/w-.023)>.01)throw Error('Posisikan seluruh lembar di tengah lalu foto ulang.');
  let bottom=b+round(w*.32);
  for(let y=b+round(w*.016);y<Math.min(H,bottom);y++)if(bands[y]>w/step*.36){bottom=y;break}
- const px=(x,y)=>r[x+(y+offset(x))*W]??255,X=t=>round(L+w*t);
+ const px=(x,y)=>x<0||x>=W?255:(r[x+(y+offset(x))*W]??255),X=t=>round(L+w*t);
  const groups=[],from=X(.489),to=X(.54);
  for(let y=b+round(.0025*w);y<bottom-.002*w;y++){
   let ink=0;
@@ -3174,8 +3174,8 @@ function smooth29(z,sigma){
  return z
 }
 
-async function recognize29(worker,image,progress){
- const f=form29(image),fields=fields29(f,8);
+async function recognize29(worker,image,progress,f=form29(image)){
+ const fields=fields29(f,8);
  const read=async(z,mode,mask='0123456789')=>{
   const c=document.createElement('canvas');c.width=z.width;c.height=z.height;
   const ctx=c.getContext('2d'),im=ctx.createImageData(z.width,z.height);
@@ -3213,7 +3213,98 @@ async function recognize29(worker,image,progress){
  }
  return {no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
 }
+// One same-origin package, no third-party requests or network transfer of images.
+const engineURL292=()=>new URL('sf-reader-292.js',document.baseURI).href;
+function deadline292(promise,ms,onExpire){
+ return new Promise((resolve,reject)=>{
+  const t=setTimeout(()=>{onExpire?.();reject(Error('TIME'))},ms);
+  promise.then(resolve,reject).finally(()=>clearTimeout(t))
+ })
+}
+function ocrPort292(read,stop){
+ let params={};
+ return {
+  setParameters(p){params={...p}},
+  async recognize(canvas){
+   const blob=await new Promise(ok=>canvas.toBlob(ok,'image/png'));
+   if(!blob)throw Error('INPUT');
+   return read({params,png:await blob.arrayBuffer()})
+  },
+  terminate:stop
+ }
+}
+async function worker292(){
+ const thread=new Worker(engineURL292());
+ let pending;
+ const send=message=>new Promise((resolve,reject)=>{
+  pending={resolve,reject};
+  thread.postMessage(message,message.png?[message.png]:[])
+ });
+ thread.onerror=e=>{e.preventDefault();pending?.reject(Error('LOAD'))};
+ thread.onmessageerror=()=>pending?.reject(Error('READ'));
+ thread.onmessage=({data})=>{
+  if(data.error)pending?.reject(Error(data.error));
+  else pending?.resolve(data)
+ };
+ try{
+  await deadline292(send({init:true}),70000);
+  return ocrPort292(send,()=>thread.terminate())
+ }catch(e){thread.terminate();throw e}
+}
+async function inline292(){
+ if(!window.loadStockflowReader292)await new Promise((resolve,reject)=>{
+  const s=document.createElement('script');s.src=engineURL292();
+  s.onload=resolve;s.onerror=()=>reject(Error('LOAD'));document.head.appendChild(s)
+ });
+ const api=await window.loadStockflowReader292();
+ return ocrPort292(m=>({data:api.read(m)}),()=>api.stop())
+}
 async function localReader29(progress){
+ progress('Memuat pembaca · sekitar 4 MB saat pertama kali…');
+ try{return await worker292()}
+ catch(e){
+  if(e.message==='TIME'||e.message==='WASM')throw e;
+  progress('Mencoba mode kompatibel…');
+  if(e.message!=='ZIP'){
+   try{return await deadline292(inline292(),42000)}catch(err){if(err.message==='WASM')throw err}
+  }
+  return deadline292(legacy292(progress),50000)
+ }
+}
+function error292(e){
+ if(!navigator.onLine)return 'HP sedang offline. Sambungkan internet lalu ketuk Baca ulang.';
+ if(e?.message==='TIME'||e?.message==='Waktu baca habis')return 'Waktu baca habis. Ketuk Baca ulang saat sinyal stabil.';
+ if(e?.message==='WASM'||e?.message==='WebAssembly')return 'Mesin baca tidak didukung browser ini. Buka di Chrome terbaru.';
+ return 'Mesin scan belum berhasil dimuat. Ketuk Baca ulang atau Uji pemindai.'
+}
+function testCanvas292(){
+ const c=document.createElement('canvas');c.width=420;c.height=110;
+ const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
+ ctx.fillStyle='black';ctx.font='bold 62px Arial, sans-serif';ctx.textAlign='center';
+ ctx.fillText('483725',210,77);
+ return c
+}
+async function testReader292(output){
+ let worker;
+ const progress=t=>{output.textContent=t};
+ try{
+  worker=await localReader29(progress);
+  progress('Menguji angka contoh…');
+  await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789'});
+  const {data}=await deadline292(worker.recognize(testCanvas292()),20000);
+  progress(data.text.trim()==='483725'?'Pembaca siap. Angka contoh 483725 terbaca dengan benar.':'Pembaca aktif, tetapi angka contoh belum cocok. Coba lagi.')
+ }catch(e){progress(error292(e)+' Kode '+(['WASM','ZIP','TIME','LOAD','MODEL'].includes(e.message)?e.message:'OCR'))}
+ finally{worker?.terminate()}
+}
+function showTest292(){
+ const section=document.createElement('section');
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.2 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
+ const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
+ $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
+}
+
+async function legacy292(progress){
  const url=s=>new URL(s,location.href).href;
  if(!window.Tesseract)await new Promise((resolve,reject)=>{
   const t=document.createElement('script');t.onload=resolve;t.onerror=reject;t.src=url('tesseract.min.js');document.head.appendChild(t)
@@ -3231,43 +3322,86 @@ function canvas29(img,turn){
  ctx.translate(c.width/2,c.height/2);ctx.rotate(turn*Math.PI/2);ctx.drawImage(img,-w*scale/2,-h*scale/2,w*scale,h*scale);
  return c
 }
-async function scan29(files,original=null){
+function prepare292(img,p,manual){
+ const initial=p.turn,first=canvas29(img,initial);
+ let fallback=null;
+ const pixels=c=>c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height);
+ const adjust=c=>{
+  const data=pixels(c),d=data.data,h=new Uint32Array(256);
+  for(let i=0;i<d.length;i+=32)h[d[i]]++;
+  let peak=255,total=0;
+  while(peak>5&&(total+=h[peak])<d.length/320)peak--;
+  if(peak<163){
+   const gain=Math.min(3,202/peak);
+   for(let i=0;i<d.length;i+=4)d[i]*=gain
+  }
+  return data
+ };
+ for(const turn of manual?[initial]:[initial,(initial+2)%4]){
+  let c=turn===initial?first:canvas29(img,turn);
+  let data=adjust(c),form;
+  try{form=form29(data)}catch{continue}
+  // Undo rotation in both axes so the footer stays aligned with the table.
+  if(Math.abs(form.slope)>.012){
+   const rotated=document.createElement('canvas'),theta=-Math.atan(form.slope);
+   const ctx=rotated.getContext('2d',{willReadFrequently:true});
+   rotated.width=Math.ceil(c.width*Math.cos(theta)+c.height*Math.abs(Math.sin(theta)));
+   rotated.height=Math.ceil(c.height*Math.cos(theta)+c.width*Math.abs(Math.sin(theta)));
+   ctx.translate(rotated.width/2,rotated.height/2);ctx.rotate(theta);ctx.drawImage(c,-c.width/2,-c.height/2);
+   try{
+    const aligned=adjust(rotated),f=form29(aligned);
+    if(f.rows.length){form=f;data=aligned;c=rotated}
+   }catch{}
+  }
+  if(form.rows.length&&form.a+form.w*.36<c.height){
+   p.turn=turn;
+   return {c,data,form}
+  }
+  if(!fallback)fallback={c,data,form,turn}
+ }
+ if(fallback){p.turn=fallback.turn;return fallback}
+ return {c:first}
+}
+async function scan29(files,original=null,rotate=false){
  const state=draft29(),session=epoch;
  if(!original&&files.length+state.pages.length>20)return toast('Maksimal 20 lembar sekali proses.');
- let worker,failed=false,first=original;
+ let worker,loadError,first=original;
  await run(async()=>{
   sheet('Scan faktur','<div class="hero29">'+ico('scan')+'<b id="read29">Menyiapkan foto…</b><small>Foto diproses di HP. Tetap buka layar ini.</small></div>');
   const progress=s=>{if($('#read29'))$('#read29').textContent=s};
-  const timeout=(promise,ms)=>new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>reject(Error('Waktu baca habis')),ms);
-   promise.then(resolve,reject).finally(()=>clearTimeout(timer))
-  });
   try{
    for(const file of files){
     if(session!==epoch)return;
     const p=original||page29(),src=URL.createObjectURL(file);
     if(!original){p.file=file;state.pages.push(p);if(!first)first=p}
     p.checked=false;
+    let stage='photo';
     try{
+     progress('Memeriksa posisi faktur…');
      const img=new Image();img.src=src;await img.decode();
      if(!original)p.turn=img.naturalHeight>img.naturalWidth?3:0;
-     const c=canvas29(img,p.turn);
+     const {c,data,form}=prepare292(img,p,rotate);
      p.preview=c.toDataURL('image/jpeg',.86);img.src='';
-     progress('Menyiapkan pembaca…');
-     if(failed)throw Error();
-     if(!worker){
-      const reader=localReader29(progress);
-      try{worker=await timeout(reader,45000)}
-      catch(e){reader.then(w=>w.terminate(),()=>{});throw e}
+     if(!form){
+      p.message='Garis tabel belum terbaca. Foto seluruh kertas dengan pencahayaan rata dan pastikan tulisan menghadap ke atas.';
+      continue
      }
-     const result=await timeout(recognize29(worker,c.getContext('2d').getImageData(0,0,c.width,c.height),progress),50000);
+     stage='setup';
+     if(loadError)throw loadError;
+     if(!worker)worker=await localReader29(progress);
+     if(session!==epoch)return;
+     stage='read';
+     progress('Mencocokkan nomor faktur…');
+     const result=await deadline292(recognize29(worker,data,progress,form),Math.max(55000,form.rows.length*9000));
      if(session!==epoch)return;
      p.message=result.conflict?'Nomor belum cocok. Ketik No. Faktur dari baris teratas atau pojok kanan bawah. Abaikan Reference No.':'No. Faktur atas dan bawah cocok. Cek halaman dan semua barang.';
+     if(!result.rows.length)p.message+=' Kolom Qty belum terbaca. Periksa semua baris.';
      p.no=result.no;p.page=result.page;p.total=result.total;
      p.rows=result.rows.length?result.rows.map(r=>row29(r.name,r.qty)):[row29()]
     }catch(e){
-     if(!worker||e?.message==='Waktu baca habis')failed=true;
-     p.message=!p.preview?'Foto gagal dibuka. Coba JPG atau PNG.':failed?'Pembaca belum tersedia. Cek koneksi, gunakan Chrome terbaru atau isi manual.':'Tabel belum terbaca. Putar bila terbalik, foto ulang atau isi manual.'
+     if(stage==='setup')loadError=e;
+     if(stage==='read'&&worker){worker.terminate();worker=null}
+     p.message=stage==='photo'?'Foto gagal dibuka. Coba JPG atau PNG.':stage==='setup'||e?.message==='TIME'?error292(e):'Pembaca berhenti saat membaca foto. Coba Baca ulang.'
     }finally{URL.revokeObjectURL(src)}
    }
   }finally{if(worker)worker.terminate()}
@@ -3424,8 +3558,10 @@ function edit29(p,focus){
  sheet('Periksa lembar '+(pages.indexOf(p)+1),`<div class="row"><button class="text" data-scan29>‹ Antrean</button>
  <button class="text red" id="delete29">Hapus lembar</button></div>
  ${p.preview?`<button id="photo29" aria-label="Perbesar foto"><img alt="Lembar faktur"></button>
- <div class="row"><small>Ketuk foto untuk zoom</small><button id="turn29" class="text">${ico('refresh')} Putar & baca</button></div>`:''}
+ <small>Ketuk foto untuk zoom</small>
+ <div class="pair29"><button class="soft" id="retry292">${ico('refresh')} Baca ulang</button><button id="turn29" class="text">Putar & baca</button></div>`:''}
  ${p.message?`<div class="warn29">${esc(p.message)}</div>`:'<small>Gunakan No. Faktur di atas atau di pojok kanan bawah. Abaikan Reference No.</small>'}
+ ${p.preview?'<button class="text" id="check292">Uji pemindai</button><small id="out292" role="status"></small>':''}
  <div class="nums29">${num('no','No. Faktur',15)}${num('page','Hal.',2)}${num('total','Dari',2)}</div>
  <button class="text" id="one29">Cuma 1 halaman</button>
  ${p.rows.map((r,i)=>{
@@ -3445,9 +3581,14 @@ function edit29(p,focus){
  if(p.preview){
   $('#photo29 img').src=p.preview;
   $('#photo29').onclick=()=>$('#photo29').classList.toggle('zoom29');
+  $('#check292').onclick=()=>run(()=>testReader292($('#out292')));
+  $('#retry292').onclick=()=>{
+   if((p.no||p.page||p.total||p.rows.some(r=>r.id||r.qty||r.name))&&!confirm('Baca ulang foto? Isian lembar ini akan diganti jika berhasil.'))return;
+   scan29([p.file],p)
+  };
   $('#turn29').onclick=()=>{
    if(!confirm('Putar 90° dan baca ulang? Isian lembar ini akan diganti.'))return;
-   p.turn=(p.turn+1)%4;Object.assign(p,page29());scan29([p.file],p)
+   p.turn=(p.turn+1)%4;Object.assign(p,page29());scan29([p.file],p,true)
   }
  }
  const dirty=()=>{p.checked=false;$('#confirm29').checked=false};
@@ -3568,7 +3709,7 @@ function history29(){
  })
 }
 
-init().catch(()=>toast('Muat ulang StockFlow untuk mencoba lagi.'));
+if(new URLSearchParams(location.search).get('uji')==='scan')showTest292();else init().catch(()=>toast('Muat ulang StockFlow untuk mencoba lagi.'));
 
 async function readTable(file){
  if(/\.csv$/i.test(file.name)){
