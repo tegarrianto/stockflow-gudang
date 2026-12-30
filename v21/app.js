@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.7</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.8</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -2780,7 +2780,7 @@ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installProm
 // StockFlow 2.8. Standard product names and readable pack sizes travel with
 // the existing SKU, including through opening batches, exports and approvals.
 const packs28=['dus','plastik','kantong','kemasan'];
-const colors28={Besar:['Hitam','Putih'],Kecil:['Hitam','Putih','Merah','Biru tua','Hijau','Kuning']};
+const colors28={Besar:['Hitam','Putih'],Kecil:['Hitam','Putih','Merah','Biru tua','Biru muda','Hijau','Kuning']};
 const cap28=Object.entries(colors28).flatMap(([size,colors])=>colors.map(c=>size+' '+c));
 const types28={
  'Botol':['Kale 250 ml mulut lebar','Kale 1 L mulut lebar','Belimbing 1 L','AMDK 330','Kotak 250 ml tipis'],
@@ -3673,7 +3673,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.7 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.8 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
