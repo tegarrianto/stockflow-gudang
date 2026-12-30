@@ -693,3 +693,37 @@ dialog{overflow-y:auto;overflow-x:hidden}
 #findParent281{margin-bottom:10px}
 #variant .measure281 .soft{display:flex;justify-content:center}
 #variant .measure281 input:invalid{border-color:var(--red)}
+
+/* Invoice capture */
+.hero29,.card29,.warn29{border-radius:19px;padding:16px;margin:12px 0;overflow-wrap:anywhere}
+.hero29{background:var(--pale);color:var(--brand);display:grid;grid-template-columns:auto 1fr;gap:5px 12px;align-items:center}
+.hero29 .tile{grid-row:1/3;background:var(--paper);width:44px;height:44px;border-radius:14px}
+.hero29 b{font-size:18px;grid-column:2}
+.hero29 small{line-height:1.45;grid-column:2}
+.hero29>svg{grid-row:1/3}
+.hero29:not(:has(.tile)) b,.hero29:not(:has(.tile)) small{grid-column:1/-1}
+.pair29{display:grid;grid-template-columns:1fr 1fr;grid-column:1/-1;gap:10px;margin-top:10px}
+.pair29 button{padding:11px 6px}
+.card29{background:var(--soft);border:1px solid var(--line);padding:12px 14px}
+.warn29{background:var(--sand);color:var(--amber);font-size:14px}
+.note29{display:block;line-height:1.55;margin:14px 0 4px;overflow-wrap:anywhere}
+.nums29{display:grid;grid-template-columns:1fr 60px 60px;gap:8px}
+.nums29 label{min-width:0;margin:8px 0}
+.nums29 input,.qty29 input{padding:10px}
+.card29 label{margin:8px 0}
+.card29 textarea{margin-top:6px;padding:9px 12px}
+.qty29{flex:none;width:96px}
+.check29,.match29{display:flex;align-items:center;gap:9px}
+.check29{font-size:14px;line-height:1.45;color:var(--muted);font-weight:400}
+.check29 input{accent-color:var(--brand);width:21px;height:21px;min-height:0;margin:0;flex:none}
+.match29{width:100%;text-align:left;color:var(--brand);background:var(--pale);padding:13px;border-radius:14px;justify-content:space-between}
+.match29 span{min-width:0;overflow-wrap:anywhere}
+.match29 svg,.line29 b{flex:none}
+.line29{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+#photo29{width:100%;display:block;overflow:auto;border-radius:13px;max-height:36vh}
+#photo29 img{width:100%;display:block;max-width:none}
+#photo29.zoom29 img{width:300%}
+#body [data-edit29],#suggest29 button{width:100%;text-align:left}
+#body [data-edit29] .grow,#suggest29 .grow{overflow-wrap:anywhere}
+.busy #body input,.busy #body select{pointer-events:none}
+
