@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.9</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.10</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -3088,13 +3088,14 @@ function form29({width:W,height:H,data}){
   xs.push({x,ys})
  }
  let best=0,line=null;
- for(let j=-Math.floor(W*.185);j<=W*.1;j++){
+ for(let j=-Math.floor(W*.225);j<=W*.225;j++){
   const slope=j/W,bands=new Uint16Array(H);
-  for(const {x,ys} of xs){const d=round((x-W/2)*slope);for(const y of ys)bands[y-d]++}
+  for(const {x,ys} of xs){const d=round((x-W/2)*slope);for(const y of ys)if(y>=d&&y-d<H)bands[y-d]++}
   const hits=[];
   for(let y=1;y<H-1;y++)if(bands[y]>xs.length*.24&&bands[y]>bands[y-1]&&bands[y]>=bands[y+1])hits.push(y);
   for(const a of hits)for(const b of hits){
-   if(b-a<W*.009||b-a>W*.027||a>H*.6)continue;
+   if(b-a>W*.027)break;
+   if(b-a<W*.009||a>H*.7)continue;
    let score=bands[a]+bands[b]-(a/H)*xs.length*.16;
    if(score>best){best=score;line={a,b,slope,bands}}
   }
@@ -3512,6 +3513,113 @@ async function name295(read,cell){
 }
 
 
+// Recover local ink contrast on faded carbon copies. Estimate paper white
+// separately across small regions so a shadow does not hide an entire row.
+function paper2910({width:W,height:H,data}){
+ const step=Math.max(18,Math.round(W/34)),cols=Math.ceil(W/step),rows=Math.ceil(H/step);
+ const white=new Float32Array(cols*rows),hist=new Uint32Array(256);
+ for(let by=0;by<rows;by++)for(let bx=0;bx<cols;bx++){
+  const x0=bx*step,y0=by*step,end=Math.min(H,y0+step),right=Math.min(W,x0+step);
+  hist.fill(0);let n=0;
+  for(let y=y0;y<end;y+=2)for(let x=x0;x<right;x+=2){hist[data[(y*W+x)*4]]++;n++}
+  let v=255,t=0;
+  while(v>0&&(t+=hist[v])<n*.12)v--;
+  white[by*cols+bx]=v
+ }
+ const pixels=new Uint8ClampedArray(W*H*4);
+ const bound=(v,n)=>Math.min(n-1,Math.max(0,v));
+ for(let y=0;y<H;y++){
+  const cy=(y+.5)/step-.5,j=Math.floor(cy),dy=cy-j,top=bound(j,rows)*cols,bot=bound(j+1,rows)*cols;
+  for(let x=0;x<W;x++){
+   const cx=(x+.5)/step-.5,i=Math.floor(cx),dx=cx-i,l=bound(i,cols),r=bound(i+1,cols);
+   const bg=(1-dy)*((1-dx)*white[top+l]+dx*white[top+r])+dy*((1-dx)*white[bot+l]+dx*white[bot+r]);
+   const p=4*(y*W+x);
+   pixels[p]=pixels[p+1]=pixels[p+2]=255-3.5*Math.max(0,bg-data[p]-3);
+   pixels[p+3]=255
+  }
+ }
+ return {width:W,height:H,data:pixels}
+}
+function stretch2910(im){
+ const d=im.data,h=new Uint32Array(256),len=d.length;
+ for(let i=0;i<len;i+=32)h[d[i]]++;
+ let low=0,high=255,count=0;
+ while(low<254&&(count+=h[low])<len/32000)low++;
+ count=0;while(high>0&&(count+=h[high])<len/3200)high--;
+ if(high-low>=128||high-low<12)return im;
+ const gain=Math.min(5,185/(high-low));
+ const lookup=Uint8ClampedArray.from({length:256},(_,i)=>(i-low)*gain);
+ for(let i=0;i<len;i+=4)d[i]=lookup[d[i]];
+ return im
+}
+// Independently read the complete quantity column. Only compare matching
+// line counts. A disagreement is deliberately left for a person to resolve.
+async function verifyQty2910(f,rows,read){
+ if(!rows.length||rows.length>20||f.bottom<=f.b||f.bottom-f.b>f.w*.34)return;
+ const edge=(i,x)=>f.grid?.[i]!=null?(f.grid[i]-f.L)/f.w:x;
+ const left=edge(3,.485)+.005,right=edge(4,.548)-.003;
+ if(right-left<.025||right-left>.09)return;
+ const size=Math.max(1.4,Math.min(6,3450/f.w));
+ const test=async (margin,scale)=>{
+  const cell=f.crop(left,f.b+margin*f.w,right,f.bottom-margin*f.w,0,1);
+  const out=await read(zoom29(cell,scale,scale,false),'6','');
+  const lines=out.lines||out.value.split(/\s+/);
+  if(out.confidence<70||!lines.length||lines.some(s=>!/^\d{1,9}$/.test(s)||+s<1))return;
+  return lines
+ };
+ const check=await test(.0025,size);
+ if(!check)return;
+ if(check.length!==rows.length)return check.length>rows.length?check.length:0;
+ let alt;
+ if(rows.some(r=>!r.qty))alt=await test(.0015,size*.82);
+ rows.forEach((row,i)=>{
+  if(row.qty&&row.qty!==check[i]){
+   row.qty='';row.qtyConflict=true;row.uncertain=true;row.review=true
+  }else if(!row.qty&&!row.qtyConflict&&alt?.length===rows.length&&alt[i]===check[i]){
+   row.qty=check[i];row.uncertain=true;row.review=true
+  }
+ })
+}
+// Even when the grid is invisible, require two separate reads of the
+// explicitly labelled invoice number. Never salvage a bare digit string.
+function labelled2910(text){
+ const hits=[...text.matchAll(/\bNo[.,]?\s*Faktur\s*[:.]?\s*([0-9]{4,15})(?![\w/.,-])/gi)];
+ return hits.length===1?hits[0][1]:''
+}
+async function independent2910(canvas,worker,form){
+ const W=canvas.width,H=canvas.height;
+ const pass=async(x,y,w,h,scale,mode)=>{
+  if(x<0||y<0||w<16||h<6||x+w>W+1||y+h>H+1)return '';
+  const c=document.createElement('canvas');
+  const k=Math.min(scale,1550/w,940/h);
+  c.width=Math.round(w*k);c.height=Math.round(h*k);
+  const ctx=c.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(canvas,Math.round(x),Math.round(y),Math.round(w),Math.round(h),0,0,c.width,c.height);
+  await worker.setParameters({tessedit_pageseg_mode:mode,tessedit_char_whitelist:''});
+  const {data}=await worker.recognize(c);
+  return labelled2910(data.text)
+ };
+ // On a detected grid, confine the search to the first label and its value.
+ // The Reference No. and date lines sit below this strip.
+ if(form&&form.w>250&&Math.abs(form.slope)<.025){
+  const {L,w,a}=form;
+  const band=scale=>pass(L+.33*w,a-.175*w,.30*w,.085*w,scale,'6');
+  const large=await band(2),medium=await band(1.5);
+  if(large&&medium)return large===medium?large:'';
+  if(!large&&!medium)return '';
+  return await band(1)===(large||medium)?large||medium:''
+ }
+ // No usable table. A label can still be recovered from the top of the page.
+ const whole=await pass(0,0,W,.65*H,1,'11');
+ const center=await pass(.28*W,0,.46*W,.56*H,1.55,'6');
+ if(whole&&center)return center===whole?whole:'';
+ if(!whole&&!center)return '';
+ const again=await pass(.24*W,0,.71*W,.56*H,1,'11');
+ return again===(whole||center)?again:''
+}
+
 function reader295(worker){
  return async(z,mode,mask='0123456789')=>{
   const c=document.createElement('canvas');c.width=z.width;c.height=z.height;
@@ -3520,7 +3628,8 @@ function reader295(worker){
   ctx.putImageData(im,0,0);
   await worker.setParameters({tessedit_pageseg_mode:mode,tessedit_char_whitelist:mask});
   const {data}=await worker.recognize(c);
-  return {value:data.text.trim().replace(/\s+/g,' '),confidence:data.confidence}
+  return {value:data.text.trim().replace(/\s+/g,' '),confidence:data.confidence,
+   lines:data.text.trim().split(/\r?\n/).map(s=>s.trim()).filter(Boolean)}
  };
 }
 async function recognize29(worker,image,progress,f=form29(image)){
@@ -3604,7 +3713,8 @@ async function recognize29(worker,image,progress,f=form29(image)){
   }
   rows.push({name:name.value.slice(0,160),qty:(q.confidence>=55||corroborated)&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:'',uncertain:name.confidence<80||q.confidence<70||name.ambiguous,checkSize:!!name.ambiguous,review:!!name.review})
  }
- return {suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
+ const more=await verifyQty2910(f,rows,read);
+ return {more,footer:footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)?footer.value:'',suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
 }
 // One same-origin package, no third-party requests or network transfer of images.
 const engineURL292=()=>new URL('sf-reader-292.js',document.baseURI).href;
@@ -3691,7 +3801,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.9 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.10 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
@@ -3750,18 +3860,7 @@ function direction299(){
 function prepare292(img,turn){
  const first=canvas29(img,turn);
  const pixels=c=>c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height);
- const adjust=c=>{
-  const data=pixels(c),d=data.data,h=new Uint32Array(256);
-  const len=d.length;
-  for(let i=0;i<len;i+=32)h[d[i]]++;
-  let peak=255,total=0;
-  while(peak>5&&(total+=h[peak])<len/320)peak--;
-  if(peak<163){
-   const gain=Math.min(3,202/peak);
-   for(let i=0;i<len;i+=4)d[i]*=gain
-  }
-  return data
- };
+ const adjust=c=>stretch2910(pixels(c));
  let form;
  try{form=form29(adjust(first))}catch{return {c:first}}
  // Small deskew only. Never flip the image to improve an OCR score.
@@ -3769,7 +3868,7 @@ function prepare292(img,turn){
   const aligned=straight294(first,form.slope);
   try{
    const f=form29(adjust(aligned));
-   if(f.rows.length&&f.rows.length>=form.rows.length)return {c:aligned,form:f,aligned293:true}
+   if(f.rows.length&&Math.abs(f.slope)<Math.abs(form.slope)&&f.a+f.w*.36<aligned.height)return {c:aligned,form:f,aligned293:true}
   }catch{}
  }
  return {c:first,form}
@@ -3830,16 +3929,11 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
      // Cached previews are already upright. Marked points always refer to that preview.
      img.src=points?p.preview:src;await img.decode();
      const prior=file&&original&&Number.isInteger(p.turn)?p.turn:0;
-     const start=points?0:original?(prior+Number(rotate)+4)%4:fixed;
-     // Do not interpret a sideways sheet as a different invoice when the
-     // camera delivered the opposite aspect ratio. Keep it for correction.
-     const wrong=!original&&img.naturalHeight!==img.naturalWidth&&((img.naturalHeight>img.naturalWidth)!==!!fixed);
-     if(wrong){
-      p.turn=0;
-      p.preview=canvas29(img,0).toDataURL('image/jpeg',.95);
-      p.message='Foto tidak sesuai arah yang dipilih. Putar ke kiri atau kanan agar tulisan tegak, atau pilih Baca ulang jika sudah tegak.';
-      img.src='';continue
-     }
+     // Camera apps sometimes deliver an upright landscape JPEG even in
+     // portrait mode. Read as delivered if the aspect differs, without
+     // trying a succession of quarter turns or discarding the frame.
+     const mismatch=!original&&img.naturalHeight!==img.naturalWidth&&((img.naturalHeight>img.naturalWidth)!==!!fixed);
+     const start=points?0:original?(prior+Number(rotate)+4)%4:mismatch?0:fixed;
      const {c,form,aligned293}=points?{c:canvas29(img,0)}:prepare292(img,start);
      if(!points){
       if(rotate){snippets294.delete(p);for(const r of p.rows)snippets294.delete(r)}
@@ -3850,16 +3944,20 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
       await cache296(state,p);save296(state)
      }
      if(session!==epoch)return;
-     const read=async f=>{
+     const ensureReader=async()=>{
       stage='setup';
       if(loadError)throw loadError;
       if(!worker)worker=await localReader29(progress);
       if(session!==epoch)return;
       stage='read';
+     };
+     const read=async f=>{
+      await ensureReader();
+      if(session!==epoch)return;
       progress('Mencocokkan nomor faktur…');
       return deadline292(recognize29(worker,null,progress,f),Math.max(55000,f.rows.length*9000))
      };
-     let result,source=form;
+     let result,source=form,sourceImage=c;
      if(form?.rows.length&&form.a+form.w*.36<c.height)result=await read(form);
      if(!result||!result.rows.length||result.rows.some(r=>!r.qty||!r.name)||(!result.no&&!result.suggestion)){
       progress('Mencari kolom Nama Barang dan Qty…');
@@ -3867,13 +3965,18 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
       const retryGrid=async()=>{
        if(session!==epoch)return;
        let candidate=points||!aligned293?c:canvas29(img,start),straightened=false;
-       const pixels=candidate.getContext('2d',{willReadFrequently:true}).getImageData(0,0,candidate.width,candidate.height);
+       const pixels=stretch2910(candidate.getContext('2d',{willReadFrequently:true}).getImageData(0,0,candidate.width,candidate.height));
        const taps=points?.map(t=>({x:t.x*candidate.width,y:t.y*candidate.height}));
        let found=partial293(pixels,taps);
+       if(!found?.rows.length){
+        const lifted=paper2910(pixels);
+        const next=partial293(lifted,taps);
+        if(next?.rows.length)found=next
+       }
        const rawForm=found;
        if(!points&&found&&Math.abs(found.slope)>.024){
         const corrected=straight294(candidate,found.slope);
-        const adjusted=partial293(corrected.getContext('2d',{willReadFrequently:true}).getImageData(0,0,corrected.width,corrected.height));
+        const adjusted=partial293(stretch2910(corrected.getContext('2d',{willReadFrequently:true}).getImageData(0,0,corrected.width,corrected.height)));
         if(adjusted?.rows.length&&adjusted.rows.length>=found.rows.length&&Math.abs(adjusted.slope)<.024){
          candidate=corrected;found=adjusted;straightened=true
         }
@@ -3901,27 +4004,62 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
         if((result.no&&!alt.no)||(id(result)&&id(alt)&&id(result)!==id(alt))||alt.rows.length<result.rows.length||score(alt)<=score(result))return
        }
        if(alt?.rows.some(r=>r.qty||r.name)){
-        result=alt;source=found;
+        if(result?.rows.length===alt.rows.length)result.rows.forEach((prev,i)=>{
+         const next=alt.rows[i];
+         if(prev.qtyConflict||prev.qty&&next.qty&&prev.qty!==next.qty){
+          next.qty='';next.qtyConflict=true;next.review=true;next.uncertain=true
+         }
+        });
+        result=alt;source=found;sourceImage=candidate;
         if(!points){p.aligned293=straightened;if(candidate!==c)p.preview=candidate.toDataURL('image/jpeg',.95)}
        }
       };
       await retryGrid()
      }
+     if(!points&&!result?.no&&!result?.suggestion&&session===epoch){
+      try{
+       await ensureReader();
+       if(session!==epoch)return;
+       progress('Memeriksa tulisan No. Faktur…');
+       const key=await deadline292(independent2910(sourceImage,worker,result?source:null),28000);
+       // Two reads of the explicit label agree. A conflicting footer still
+       // requires a human to verify this proposal against the pictured row.
+       if(key){
+        result=result||{no:'',page:'',total:'',conflict:true,rows:[]};
+        result.disputed=!!result.footer&&key!==result.footer;
+        result.suggestion=key
+       }
+      }catch(e){
+       if(stage==='read'&&worker){worker.terminate();worker=null}
+       if(!result)throw e
+      }
+     }
      img.src='';
      if(session!==epoch)return;
      if(!result||(!result.no&&!result.suggestion&&!result.rows.some(r=>r.qty||r.name))){
-      p.message=points?'Posisi kolom belum pas. Tandai ulang bagian tengah No. dan Qty di judul tabel atau isi manual.':'Tabel belum terbaca. Putar foto sampai tulisan tegak. Kalau sudah tegak, pilih Tandai tabel.';
+      p.message=mismatch?'Arah foto berbeda dari pilihan. Kalau tulisan miring, putar satu kali sampai tegak. Kalau sudah tegak, pilih Tandai tabel.':points?'Posisi kolom belum pas. Tandai ulang bagian tengah No. dan Qty di judul tabel atau isi manual.':'Tabel belum terbaca. Putar foto sampai tulisan tegak. Kalau sudah tegak, pilih Tandai tabel.';
+      continue
+     }
+     if(original&&p.no&&!result.no&&!result.suggestion){
+      result.no=p.no;result.suggestion=p.suggestion||'';result.keptNo=true
+     }
+     if(original&&(p.rows.filter(r=>r.name||r.qty||r.id).length>result.rows.length||
+        p.rows.filter(r=>r.qty).length>result.rows.filter(r=>r.qty).length||
+        (p.no&&canonical29(p.no)!==canonical29(result.no||result.suggestion||'')))){
+      p.message='Bacaan baru kurang lengkap atau nomor berbeda. Isian sebelumnya dipertahankan. Periksa dengan foto.';
       continue
      }
      p.suggestion=result.suggestion;
-     p.message=result.suggestion?'Cocokkan No. Faktur dengan foto. Nomor bawah belum terverifikasi.':result.conflict?'Ketik No. Faktur dari baris teratas. Abaikan Reference No.':'No. Faktur atas dan bawah cocok.';
+     p.message=result.disputed?'Nomor atas dan bawah terbaca berbeda. Cek potongan No. Faktur di bawah. Konfirmasi hanya kalau cocok atau ketik nomor yang benar.':result.keptNo?'Nomor sebelumnya dipertahankan. Cocokkan lagi dengan foto.':result.suggestion?'Cocokkan No. Faktur dengan foto. Nomor bawah belum terverifikasi.':result.conflict?'Ketik No. Faktur dari baris teratas. Abaikan Reference No.':'No. Faktur atas dan bawah cocok.';
      p.message+=' Cek halaman dan semua baris barang.';
-     if(!result.rows.length||result.rows.some(r=>!r.qty))p.message+=' Lengkapi Qty yang kosong.';
-     p.no=result.no||result.suggestion||'';p.page=result.page;p.total=result.total;
+     if(!result.rows.length)p.message+=' Tabel belum terbaca. Pilih Tandai tabel untuk mengambil baris barang.';
+     else if(result.rows.some(r=>!r.qty))p.message+=' Lengkapi Qty yang kosong.';
+     if(result.more)p.message+=' Kolom Qty mungkin berisi '+result.more+' baris. Periksa baris yang terlewat.';
+     p.no=result.no||result.suggestion||'';p.page=result.page||(original?p.page:'');p.total=result.total||(original?p.total:'');
      p.rows=result.rows.length?result.rows.map(r=>{
       const item=row29(r.name,r.qty);
       if(r.checkSize||r.review){item.id='';item.remember=false;item.auto297=false}
-      return {...item,uncertain:r.uncertain,checkSize:r.checkSize}
+      return {...item,uncertain:r.uncertain,checkSize:r.checkSize,qtyConflict:r.qtyConflict}
      }):[row29()];
      try{clips294(source,p)}catch{snippets294.delete(p)}
     }catch(e){
@@ -4301,15 +4439,21 @@ async function burst297(){
   if(n===s.pages.length){last.textContent='Lembar belum masuk. Coba lagi.';return}
   const p=s.pages[n];
   count.textContent=s.pages.length+' / '+limit297+' lembar';
-  last.innerHTML=`<b>${p.no?'Faktur '+esc(p.no):'Nomor belum terbaca'}</b><small class="note29">${p.rows.filter(r=>r.qty||r.name).length} baris terbaca · Periksa di antrean</small><small class="warn297" data-warn297="${n}" hidden></small>`;
+  last.innerHTML=`<b>${p.no?(p.suggestion?'Cek No. Faktur ':'Faktur ')+esc(p.no):'Nomor belum terbaca'}</b><small class="note29">${p.rows.filter(r=>r.qty||r.name).length} baris terbaca · Periksa di antrean</small><small class="warn297" data-warn297="${n}" hidden></small>`;
 
+  if(p.suggestion||!p.rows.some(r=>r.name||r.qty)||!p.no||p.rows.some(r=>!r.qty)){
+   const fix=document.createElement('button');fix.className='text wide';
+   fix.textContent='Periksa lembar ini';
+   fix.onclick=()=>{if(!busy){scanHome29();void resume296(p)}};
+   last.append(fix)
+  }
   check297(s);render()
  }
  $('#finish297').onclick=()=>{if(!busy)scanHome29()};
  $('#fallback297').onclick=()=>{if(!busy)fallback()};
  native.onchange=()=>{const file=native.files[0];native.value='';void read(file)};
  snap.onclick=async()=>{
-  if(busy||snap.disabled||camera297!==cam||!current297(s))return;
+  if(busy||cam.capturing||snap.disabled||camera297!==cam||!current297(s))return;
   if(cam.native){native.click();return}
   cam.capturing=true;snap.disabled=true;
   try{
@@ -4317,7 +4461,22 @@ async function burst297(){
    canvas.width=video.videoWidth;canvas.height=video.videoHeight;
    if(!canvas.width||!canvas.height)throw Error();
    canvas.getContext('2d').drawImage(video,0,0);
-   const blob=await new Promise(res=>canvas.toBlob(res,'image/jpeg',.96));
+   // Prefer an actual still from the camera when its orientation and
+   // resolution match the live guide. Keep the captured video frame as backup.
+   let blob;
+   try{
+    const track=cam.stream?.getVideoTracks()[0];
+    if(track&&typeof ImageCapture==='function'){
+     const still=await deadline292(new ImageCapture(track).takePhoto(),4200);
+     const url=URL.createObjectURL(still);
+     try{
+      const pic=new Image();pic.src=url;await pic.decode();
+      if(pic.naturalWidth>=canvas.width&&pic.naturalHeight>=canvas.height&&
+        (pic.naturalWidth<pic.naturalHeight)===!!angle)blob=still
+     }finally{URL.revokeObjectURL(url)}
+    }
+   }catch{}
+   if(!blob)blob=await new Promise(res=>canvas.toBlob(res,'image/jpeg',.98));
    if(!blob)throw Error();
    await read(blob)
   }catch{if(camera297===cam)fallback()}
@@ -4331,7 +4490,7 @@ async function burst297(){
   if(camera297===cam&&!cam.native){
    video.onresize=cam.resize=()=>{if(camera297===cam&&!cam.native&&!busy&&!cam.capturing)ready()};
    window.addEventListener('resize',cam.resize);
-   last.textContent='Paskan kertas di bingkai. Tunggu tulisan tajam sebelum memotret.';
+   last.textContent=video.videoWidth&&Math.max(video.videoWidth,video.videoHeight)<1200?'Resolusi video rendah. Pilih Pakai kamera HP untuk cetakan kecil.':'Penuhi bingkai dengan satu faktur. Tunggu tulisan tajam sebelum memotret.';
    ready()
   }
  }catch{if(camera297===cam)fallback()}
@@ -4549,6 +4708,7 @@ function edit29(p,focus){
   const v=vs.find(x=>x.id===r.id),body=v&&info28(v).body;
   return `<section class="card29" id="row29-${i}">
    <div class="row"><b>Barang ${i+1}</b><button class="icon" data-rm29="${i}" aria-label="Hapus barang ${i+1}">${ico('close')}</button></div>
+   ${r.qtyConflict?'<small class="warn297" data-conflict2910>Dua bacaan Qty berbeda. Isi jumlah sesuai foto.</small>':''}
    ${r.checkSize?'<small style="color:var(--amber)">Cek angka ukuran di foto sebelum memilih SKU.</small>':r.uncertain?'<small style="color:var(--amber)">Bacaan kurang jelas. Cocokkan nama dan Qty.</small>':''}
    ${snippets294.get(r)?`<div style="display:grid;grid-template-columns:1fr 23%;gap:8px;align-items:start;margin:6px 0">${snippets294.get(r).map((src,j)=>src?`<img alt="${j?'Qty':'Nama barang'} pada foto" style="display:block;width:100%;border-radius:6px" src="${esc(src)}">`:'').join('')}</div>`:''}
    <label>Nama di faktur<textarea rows="2" maxlength="160" placeholder="Opsional jika pilih SKU langsung" data-name29="${i}">${esc(r.name)}</textarea></label>
@@ -4601,7 +4761,12 @@ function edit29(p,focus){
     if(id){r.id=id;r.auto297=true;edit29(p,r)}
    }
   };
-  field('units').oninput=e=>{dirty();r.qty=e.target.value.trim()};
+  field('units').oninput=e=>{
+   dirty();r.qty=e.target.value.trim();
+   if(r.qtyConflict&&/^[1-9]\d{0,8}$/.test(r.qty)){
+    r.qtyConflict=false;e.target.closest('section')?.querySelector('[data-conflict2910]')?.remove()
+   }
+  };
   field('save').onchange=e=>{r.remember=e.target.checked};
   if(field('lid'))field('lid').onchange=e=>{dirty();r.cap=e.target.value}
  });
