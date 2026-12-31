@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.13</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.14</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -3973,6 +3973,176 @@ async function broken2913(f,i,q,name,read){
  return {qty,name}
 }
 
+// Normalize paper brightness locally on the red plane. The red plane
+// keeps a pink background bright while preserving blue/purple ink.
+function ink2914(c,w,style=0){
+ const {width:W,height:H,data:d}=c,data=new Uint8Array(d.length),radius=Math.max(5,Math.round(.009*w));
+ const bright=new Uint8Array(d.length);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  let b=0;
+  for(let j=Math.max(0,x-radius);j<=Math.min(W-1,x+radius);j++)b=Math.max(b,d[y*W+j]);
+  bright[y*W+x]=b
+ }
+ const hist=new Uint32Array(256);
+ for(let x=0;x<W;x++)for(let y=0;y<H;y++){
+  let b=0;
+  for(let j=Math.max(0,y-radius);j<=Math.min(H-1,y+radius);j++)b=Math.max(b,bright[j*W+x]);
+  const i=y*W+x;
+  data[i]=b-d[i];hist[data[i]]++
+ }
+ let peak=255,n=0;
+ while(peak>0&&(n+=hist[peak])<.019*d.length)peak--;
+ const floor=Math.max(4,Math.round(peak*(style?.18:.11))),gain=Math.min(9,(style?270:216)/Math.max(1,peak-floor));
+ for(let i=0;i<d.length;i++)data[i]=255-Math.max(0,Math.min(255,(data[i]-floor)*gain));
+ const out={...c,data};
+ return style?(mend2912(out)||out):out
+}
+function separated2914(c,count,gap,threshold=.20){
+ const {width:W,height:H,data:d}=c;
+ let l=W,r=-1,u=H,b=-1;
+ const ink=new Float32Array(W);
+ for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+  const a=d[j*W+i];ink[i]+=(255-a)/255;
+  if(a<145){l=Math.min(i,l);r=Math.max(i,r);u=Math.min(j,u);b=Math.max(j,b)}
+ }
+ const h=b+1-u,pitch=(r+1-l)/count;
+ if(count<4||count>15||h<8||pitch<.40*h||pitch>.93*h)return;
+ const cuts=[];
+ for(let i=1;i<count;i++){
+  const mid=l+i*pitch;
+  let best=Infinity,at=0;
+  for(let j=Math.ceil(mid-.21*pitch);j<=mid+.21*pitch;j++){
+   const cost=(ink[j]+ink[j-1])*.5+.48*Math.abs(mid-j);
+   if(cost<best){best=cost;at=j}
+  }
+  if(at&&(ink[at]+ink[at-1])*.5>threshold*h)cuts.push(at)
+ }
+ if(!cuts.length)return;
+ const width=W+gap*cuts.length,data=new Uint8Array(width*H).fill(255);
+ for(let i=0,dx=0;i<W;i++){
+  if(cuts.includes(i))dx+=gap;
+  for(let j=0;j<H;j++)data[j*width+i+dx]=d[j*W+i]
+ }
+ return {width,height:H,data,cuts}
+}
+function withLabel2914(label,field,originalWidth){
+ const skip=label.width-originalWidth,width=skip+field.width,height=field.height;
+ const data=new Uint8Array(width*height);
+ for(let y=0;y<height;y++){
+  data.set(label.data.subarray(y*label.width,y*label.width+skip),y*width);
+  data.set(field.data.subarray(y*field.width,(y+1)*field.width),y*width+skip)
+ }
+ return {width,height,data}
+}
+// Only a printed No. Faktur line establishes the location and count.
+// Accept a proposed reading only when two isolated passes and the whole
+// line agree. The operator still has to confirm it on the review screen.
+async function number2914(f,read,footer){
+ const {a,w,crop}=f;
+ if(w<600||w>3900)return '';
+ const centers=headerBands2911(f).slice(0,2);
+ const size=Math.max(1,Math.round(6400/w)/2);
+ for(const y of centers){
+  if(y<.016*w||y>a-.115*w)continue;
+  const top=y-.015*w,end=y+.015*w;
+  const label=crop(.379,top,.604,end,4,3,true);
+  const first=await read(zoom29(crop(.379,top,.607,end,3,3,true),Math.round(3000/w),Math.round(3000/w)),'7','');
+  const match=/^No[.,]?\s*Faktur\s*[:.]?\s*([0-9]{4,15})$/i.exec(first.value);
+  if(!match||first.confidence<60)continue;
+  const initial=match[1],field=ink2914(crop(.505,top,.604,end,0,1),w);
+  const spaced=separated2914(field,initial.length,Math.max(2,Math.round(.0047*w)));
+  if(spaced&&spaced.cuts.length>1)return '';
+  const zoom=(c,k)=>smooth29(zoom29(c,k,k),k*.4);
+  const one=await read(zoom(spaced||field,size),'7');
+  if(one.confidence<69||!/^\d{4,15}$/.test(one.value)||one.value.length!==initial.length)return '';
+  const id=one.value;
+  if(footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)&&footer.value!==id)return '';
+  if(id!==initial){
+   if(!spaced)return '';
+   // A new gap can only explain a discrepancy immediately next to it.
+   let l=field.width,r=-1;
+   for(let i=0;i<field.data.length;i++)if(field.data[i]<145){
+    l=Math.min(l,i%field.width);r=Math.max(r,i%field.width)
+   }
+   const split=Math.round((spaced.cuts[0]-l)*id.length/(r+1-l));
+   const diff=[...id].map((v,i)=>v===initial[i]?-1:i).filter(i=>i>=0);
+   if(diff.length!==1||![split-1,split].includes(diff[0]))return ''
+  }
+  const second=await read(zoom(spaced||field,size*1.2),'7');
+  if(second.value!==id||second.confidence<69)return '';
+  if(spaced){
+   const alt=separated2914(field,id.length,Math.max(1,Math.round(.003*w)));
+   if(!alt)return '';
+   const line=withLabel2914(label,alt,field.width),k=size*1.2;
+   const check=await read(smooth29(zoom29(line,k,k*.8),k*.32),'7','');
+   // The unmodified line above must already have read the exact label.
+   if(check.confidence<72||!new RegExp('^[NM]o[.,]?\\s*Faktur\\s*[:.]?\\s*'+id+'$','i').test(check.value))return ''
+  }
+  f.numberY=y;
+  return id
+ }
+ return ''
+}
+
+// Bridge only tiny, pale breaks inside a stroke. Keep a softer version
+// independent of this pass so added ink alone cannot determine a field.
+function link2914(c){
+ const {width:W,height:H,data:d}=c,data=d.slice();
+ for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
+  const p=y*W+x;
+  if(d[p]>238)continue;
+  const edge=Math.min(Math.max(d[p-1],d[p+1]),Math.max(d[p-W],d[p+W]));
+  if(edge<137&&d[p]-edge>56)data[p]=Math.round((edge*2+d[p])/3)
+ }
+ return {...c,data}
+}
+async function pair2914(c,w,read,mode,min){
+ if(!c||c.width<4||c.height<4||c.data.length>300000)return;
+ const hits=[];
+ for(const style of [0,1]){
+  const plain=ink2914(c,w,style),cell=style?link2914(plain):plain;
+  const k=Math.max(1,Math.min(5,(style?3100:2250)/w));
+  const hit=await read(smooth29(zoom29(cell,k,k),style?.48*k:.30*k),mode,'');
+  const value=cleanText295(hit.value).toUpperCase();
+  if(!value||hit.confidence<min||hits.length&&hits[0]!==value)return;
+  hits.push(value)
+ }
+ return hits[0]
+}
+// Extra reads are confined to weak cells. Never infer a missing colour,
+// change an observed size, or reinstate a quantity after a conflict.
+async function row2914(f,i,row,q,name,repair,read){
+ const {w,crop,grid,L,rows}=f;
+ const {start,mid,end,first,last}=bounds2912(f,i);
+ const right=grid?.[4]!=null?(grid[4]-L)/w:.548;
+ if(last-first<4||mid-start<.10||mid-start>.30||w<550||w>4100)return;
+ const get=(l,r,stop=last)=>crop(l,first,r,stop,0,1);
+ let changed=false;
+ if(!row.qty&&!row.qtyConflict&&right-end>.035&&right-end<.083){
+  const c=get(end+.005,right-.005,Math.min(last,rows[i][1]+.004*w));
+  const seam=repair&&seam2913(ink2914(c,w),w);
+  const val=await pair2914(seam?join2913(c,seam):c,w,read,'7',78);
+  if(val&&/^[1-9]\d{0,7}$/.test(val)&&(!q.value||q.value===val||q.confidence<20)){
+   row.qty=val;changed=true
+  }
+ }
+ if(!row.oilCheck&&!row.checkSize&&(!row.name||name.confidence<60||/[|{}!?]/.test(row.name))){
+  const c=cleanCell295(get(start+.0025,mid-.004));
+  const val=await pair2914(c,w,read,c.height>w*.024?'6':'7',64);
+  if(val&&val!==row.name&&val.length>=Math.max(3,row.name.length*.78)&&val.length<=160&&
+     /^[A-Z][A-Z0-9 ,./+()%&-]+$/.test(val)&&!oilLabel2911(val)&&
+     (!row.name||val.replace(/[^0-9.,]/g,'')===row.name.replace(/[^0-9.,]/g,''))){
+   row.name=val;row.checkSize=liter295.test(val);changed=true
+  }
+ }
+ if(row.descCheck&&!row.desc&&end-mid>.11&&end-mid<.30){
+  const val=await pair2914(get(mid+.004,end-.005),w,read,'6',70);
+  if(val&&/^[A-Z][A-Z0-9 ,./+()-]{1,109}$/.test(val)){row.desc=val;changed=true}
+ }
+ if(changed){row.uncertain=true;row.review=true}
+ return changed
+}
+
 function reader295(worker){
  return async(z,mode,mask='0123456789')=>{
   const c=document.createElement('canvas');c.width=z.width;c.height=z.height;
@@ -4013,8 +4183,13 @@ async function recognize29(worker,image,progress,f=form29(image)){
  if(!matched)suggestion=await header294(f,read,header,footer);
  if(!matched&&!suggestion)suggestion=await findNumber2911(f,read);
  const page=fields[2][1]&&(await read(zoom29(fields[2][1],fields[2][1].scale,fields[2][1].scale,true),'7','0123456789/')).value.match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);
- let broken=false;
+ let broken=false,smart=false,improved=false,smartNumber=false;
  const rows=[];
+ let extraCells=5;
+ const active=()=>{
+  if(!smart)progress('Smart Scan · Memperjelas tinta dan membandingkan hasil…');
+  smart=true
+ };
  for(let i=3;i<fields.length;i+=2){
   progress('Membaca barang '+(rows.length+1)+' dari '+f.rows.length);
   const c=fields[i][1],s=c.scale;
@@ -4083,12 +4258,22 @@ async function recognize29(worker,image,progress,f=form29(image)){
   }
   const variant=await description2912(f,idx,read);
   rows.push({...variant,oilCheck:name.oilCheck,name:name.value.slice(0,160),qty:(q.confidence>=55||corroborated)&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:'',uncertain:name.confidence<80||q.confidence<70||name.ambiguous,checkSize:!!name.ambiguous,review:!!name.review})
+  const row=rows[idx];
+  if(extraCells>0&&(!row.qty||!row.name||name.confidence<60||/[|{}!?]/.test(row.name)||row.descCheck&&!row.desc)){
+   active();extraCells--;
+   if(await row2914(f,idx,row,q,name,repair,read))improved=true
+  }
  }
  const more=await verifyQty2910(f,rows,read);
- // A displaced print pass can also close the upper loop of a 6.
- // Without a matching footer, keep the number for manual entry.
+ // A shifted print pass invalidates the unverified first guess.
+ // Smart Scan proposals always require explicit human confirmation.
  if(broken&&!matched)suggestion='';
- return {more,broken,disputed:!!(suggestion&&footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)&&suggestion!==footer.value),footer:footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)?footer.value:'',suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
+ if(!matched&&!suggestion){
+  active();
+  suggestion=await number2914(f,read,footer);
+  smartNumber=!!suggestion
+ }
+ return {more,broken,smart,improved,smartNumber,disputed:!!(suggestion&&footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)&&suggestion!==footer.value),footer:footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)?footer.value:'',suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
 }
 // One same-origin package, no third-party requests or network transfer of images.
 const engineURL292=()=>new URL('sf-reader-292.js',document.baseURI).href;
@@ -4175,7 +4360,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.13 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.14 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
@@ -4253,7 +4438,7 @@ const snippets294=new WeakMap();
 function clips294(f,p){
  const {a,w,crop,b,bottom,rows,grid,L}=f;
  function clip(x1,y1,x2,y2){
-  const c=crop(x1,y1,x2,y2,0,2,true);
+  const c=p.smart14?ink2914(crop(x1,y1,x2,y2,0,1),w):crop(x1,y1,x2,y2,0,2,true);
   if(!c.width||!c.height||c.height<3)return '';
   const canvas=document.createElement('canvas');canvas.width=c.width;canvas.height=c.height;
   const ctx=canvas.getContext('2d'),im=ctx.createImageData(c.width,c.height);
@@ -4287,7 +4472,7 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
  let worker=cam?.worker,loadError,first=original;
  if(cam)cam.worker=null;
  await run(async()=>{
-  if(!cam)sheet('Scan faktur','<div class="hero29">'+ico('scan')+'<b id="read29">Menyiapkan foto…</b><small>Foto diproses di HP. Tetap buka layar ini.</small></div>');
+  if(!cam)sheet('Scan faktur','<div class="hero29">'+ico('scan')+'<b id="read29">Menyiapkan foto…</b><small>Smart Scan memproses foto di HP. Tetap buka layar ini.</small></div>');
   const progress=s=>{
    const el=cam?(cam===camera297&&$('#last297')):$('#read29');
    if(el)el.textContent=s
@@ -4444,11 +4629,13 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
       continue
      }
      p.suggestion=result.suggestion;
+     p.smart14=result.smart?(result.smartNumber&&result.suggestion?'number':result.improved?'items':'checked'):'';
      p.message=result.disputed?'Nomor atas dan bawah terbaca berbeda. Cek potongan No. Faktur di bawah. Konfirmasi hanya kalau cocok atau ketik nomor yang benar.':result.keptNo?'Nomor sebelumnya dipertahankan. Cocokkan lagi dengan foto.':result.suggestion?'Cocokkan No. Faktur dengan foto. Nomor bawah belum terverifikasi.':result.conflict?'Ketik No. Faktur dari baris teratas. Abaikan Reference No.':'No. Faktur atas dan bawah cocok.';
      if(result.broken){
       if(!p.no)p.message='Cetakan bergeser. Ketik No. Faktur dari foto dan cek angka yang mirip.';
-      else p.message+=' Cetakan bergeser.'
+      else if(!result.smartNumber)p.message+=' Cetakan bergeser.'
      }
+     if(p.smart14==='number')p.message='Cocokkan usulan nomor dengan foto. Jika salah, ketik nomor yang benar.';
      p.message+=' Cek halaman dan semua baris barang.';
      if(!result.rows.length)p.message+=' Tabel belum terbaca. Pilih Tandai tabel untuk mengambil baris barang.';
      else if(result.rows.some(r=>!r.qty))p.message+=' Lengkapi Qty yang kosong.';
@@ -5023,7 +5210,7 @@ async function existing29(keys){
 function scanHome29(){
  const state=draft29(),pages=state.pages;
  save296(state);
- sheet('Scan faktur',`<div class="hero29"><span class="tile blue">${ico('scan')}</span><b>Barang keluar</b><small>Pastikan keempat sudut dan nomor di kanan bawah terlihat jelas.</small>
+ sheet('Scan faktur',`<div class="hero29"><span class="tile blue">${ico('scan')}</span><b>Smart Scan · Barang keluar</b><small>Foto seluruh faktur sampai nomor kanan bawah. Cetakan pudar akan dibaca ulang otomatis di HP.</small>
  ${direction299()}
  <input type="file" id="cam29" accept="image/*" capture="environment" hidden><input type="file" id="files29" accept="image/*" multiple hidden>
  <button class="primary wide" id="burst297">${ico('scan')} Scan beruntun</button>
@@ -5115,6 +5302,7 @@ function edit29(p,focus){
  <small>Ketuk foto untuk zoom. Putar hanya lembar ini untuk membaca ulang.</small>
  <div class="turns299"><button class="soft" data-turn299="3">↶ Kiri</button><button class="soft" data-turn299="2">180°</button><button class="soft" data-turn299="1" id="turn29">Kanan ↷</button></div>
  <button class="text wide" id="retry292">${ico('refresh')} Baca ulang tanpa putar</button>`:''}
+ ${p.smart14?`<div style="display:flex;align-items:center;gap:7px;color:var(--brand);font-size:14px;font-weight:700;margin:8px 0">${ico('scan')} Smart Scan · ${p.smart14==='number'&&p.suggestion?'Periksa usulan nomor':p.smart14==='items'?'Cek hasil baca ulang':'Selesai membandingkan'}</div>`:''}
  ${p.message?`<div class="warn29">${esc(p.message)}</div>`:'<small>Gunakan No. Faktur di atas atau di pojok kanan bawah. Abaikan Reference No.</small>'}
  ${snippets294.get(p)?`<img src="${esc(snippets294.get(p))}" alt="Baris nomor pada foto" style="display:block;width:100%;max-width:370px;border-radius:7px;margin:8px auto">`:''}
  ${p.suggestion?`<button id="use293" class="primary wide">Konfirmasi No. Faktur ${esc(p.suggestion)}</button>`:''}
