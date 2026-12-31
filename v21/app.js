@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.12</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.13</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -3883,10 +3883,94 @@ async function print2912(f,i,name,read){
   if(options.length===2&&options[0].text===options[1].text)break
  }
  const win=options.sort((a,b)=>b.confidence-a.confidence).find(o=>options.filter(v=>v.text===o.text).length>=2);
- if(!win||win.text===name.value||(!noisy&&name.confidence>win.confidence))return name;
+ if(!win||win.text===name.value||(!noisy&&name.confidence>win.confidence)){
+  return {...name,printOptions:options.map(v=>v.text)}
+ }
  const changed=win.text.replace(/\D/g,'')!==name.value.replace(/\D/g,'');
  if(changed&&name.value)return {...name,ambiguous:true,review:true};
  return {...name,value:win.text,confidence:win.confidence,review:!!name.review||win.confidence<75||noisy}
+}
+
+// A dot printer can offset a whole horizontal pass. Measure jumps in
+// vertical strokes across the row before joining either half of a glyph.
+function seam2913(c,w){
+ const {data:d,width:W,height:H}=c,r=Math.min(8,Math.max(2,Math.round(w*.0038)));
+ let best;
+ const ink=(x,y)=>Math.max(0,210-d[y*W+x]);
+ for(let y=Math.max(3,Math.round(.003*w));y<=Math.min(H-3,.011*w);y++){
+  let zero=0;
+  for(let i=0;i<=2*r;i++){
+   const dx=i%2?-(i+1)/2:i/2;
+   let a=0,b=0,ab=0;
+   for(let x=r;x<W-r;x++){
+    const u=ink(x,y-2)+ink(x,y-1),v=ink(x-dx,y)+ink(x-dx,y+1);
+    a+=u*u;b+=v*v;ab+=u*v
+   }
+   if(!a||!b)continue;
+   const score=ab/Math.sqrt(a*b);
+   if(!dx)zero=score;
+   const gain=score-zero;
+   if(Math.abs(dx)>=2&&score>.70&&gain>.085&&(!best||gain>best.gain))best={dx,y,gain,score}
+  }
+ }
+ return best
+}
+function join2913(c,{dx,y}){
+ const {width:w,height:h}=c,width=w+Math.abs(dx),data=new Uint8Array(width*h).fill(255);
+ for(let j=0;j<h;j++){
+  data.set(c.data.subarray(j*w,(j+1)*w),j*width+Math.max(0,j<y?-dx:dx))
+ }
+ return {...c,width,data}
+}
+// Only rescue weak text. Never change the numeric size, force a SKU,
+// or take a single reading as evidence for a missing quantity.
+async function broken2913(f,i,q,name,read){
+ const {grid:g,w,b,rows,L,crop}=f;
+ if(!g||g[3]==null||g[4]==null||w<720||w>3900)return;
+ const damaged=/\d\s*(?:[UJIL]TER|LUTER)\b/i;
+ if(q.value&&q.confidence>=55&&!damaged.test(name.value)&&name.confidence>=60)return;
+ const [y,z]=rows[i],top=Math.max(b+Math.round(.0016*w),y-Math.round(.002*w));
+ const bottom=Math.min(f.bottom-.002*w,z+Math.round(.004*w),rows[i+1]?.[0]||Infinity);
+ const left=(g[3]-L+Math.round(.0118*w))/w,right=(g[4]-L-Math.round(.0118*w))/w;
+ if(right-left<.025||right-left>.064||bottom-top<.009*w||bottom-top>.029*w)return;
+ const raw=crop(left,top,right,bottom,1,3,true);
+ const seam=seam2913(raw,w);
+ if(!seam||seam.gain<.12&&(!damaged.test(name.value)||q.value&&q.confidence>=55))return;
+ const sample=(c,target,mode)=>{
+  const k=Math.round(4*target/w)/4;
+  return read(smooth29(zoom29(join2913(c,seam),k,k,false),.45*k),mode,'')
+ };
+ let qty='';
+ if(!q.value||q.confidence<55){
+  const a=await sample(raw,2550,'7');
+  if(a.confidence>=77&&/^[1-9]\d{0,6}$/.test(a.value)){
+   const alt=crop(left,top,right,bottom,1,5,true);
+   let check=await sample(alt,3280,'7');
+   if(check.confidence<77&&(!check.value||check.value===a.value))check=await sample(raw,3800,'7');
+   if(a.value===check.value&&check.confidence>=77&&(!q.value||q.value===a.value||q.confidence===0))qty=a.value
+  }
+ }
+ if(!name.oilCheck&&!oilLabel2911(name.value)&&!liter295.test(name.value)&&
+    (damaged.test(name.value)||name.confidence<75||/[(|!?{}]/.test(name.value))){
+  const {start,mid,last}=bounds2912(f,i);
+  if(mid-start>.1&&mid-start<.26&&last>bottom){
+   const cell=crop(start+1/w,top,mid-.0047,Math.min(last,f.bottom-.0024*w),1,3,true);
+   const normalize=t=>cleanText295(t).toUpperCase()
+    .replace(/(\d)\s*(?:[UJIL]TER|LUTER)\b/g,'$1 LITER');
+
+   for(const target of [2500,3180,1910,3820]){
+    const v=await sample(cell,target,'6'),s=normalize(v.value);
+    if(v.confidence<55||s.length<Math.max(4,.8*name.value.length)||/[()!?{}|]/.test(s)||
+       s.replace(/[^0-9.,]/g,'')!==name.value.replace(/[^0-9.,]/g,''))continue;
+    const compatible=[name.value,...(name.printOptions||[])].some(t=>normalize(t).replace(/(^|\s)\((?=[A-Z])/g,'$1I')===s);
+    if(compatible){
+     name={...name,value:s,review:true,confidence:Math.min(74,v.confidence)};
+     break
+    }
+   }
+  }
+ }
+ return {qty,name}
 }
 
 function reader295(worker){
@@ -3929,6 +4013,7 @@ async function recognize29(worker,image,progress,f=form29(image)){
  if(!matched)suggestion=await header294(f,read,header,footer);
  if(!matched&&!suggestion)suggestion=await findNumber2911(f,read);
  const page=fields[2][1]&&(await read(zoom29(fields[2][1],fields[2][1].scale,fields[2][1].scale,true),'7','0123456789/')).value.match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);
+ let broken=false;
  const rows=[];
  for(let i=3;i<fields.length;i+=2){
   progress('Membaca barang '+(rows.length+1)+' dari '+f.rows.length);
@@ -3987,11 +4072,23 @@ async function recognize29(worker,image,progress,f=form29(image)){
   }
   name=await oilRead2911(f,idx,name,read);
   name=await print2912(f,idx,name,read);
+  const repair=await broken2913(f,idx,q,name,read);
+  if(repair){
+   broken=true;
+   name=repair.name;
+   if(repair.qty){
+    q={value:repair.qty,confidence:65};
+    name={...name,review:true}
+   }
+  }
   const variant=await description2912(f,idx,read);
   rows.push({...variant,oilCheck:name.oilCheck,name:name.value.slice(0,160),qty:(q.confidence>=55||corroborated)&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:'',uncertain:name.confidence<80||q.confidence<70||name.ambiguous,checkSize:!!name.ambiguous,review:!!name.review})
  }
  const more=await verifyQty2910(f,rows,read);
- return {more,disputed:!!(suggestion&&footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)&&suggestion!==footer.value),footer:footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)?footer.value:'',suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
+ // A displaced print pass can also close the upper loop of a 6.
+ // Without a matching footer, keep the number for manual entry.
+ if(broken&&!matched)suggestion='';
+ return {more,broken,disputed:!!(suggestion&&footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)&&suggestion!==footer.value),footer:footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)?footer.value:'',suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
 }
 // One same-origin package, no third-party requests or network transfer of images.
 const engineURL292=()=>new URL('sf-reader-292.js',document.baseURI).href;
@@ -4078,7 +4175,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.12 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.13 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
@@ -4212,8 +4309,17 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
      // portrait mode. Read as delivered if the aspect differs, without
      // trying a succession of quarter turns or discarding the frame.
      const mismatch=!original&&img.naturalHeight!==img.naturalWidth&&((img.naturalHeight>img.naturalWidth)!==!!fixed);
-     const start=points?0:original?(prior+Number(rotate)+4)%4:mismatch?0:fixed;
-     const {c,form,aligned293}=points?{c:canvas29(img,0)}:prepare292(img,start);
+     let start=points?0:original?(prior+Number(rotate)+4)%4:mismatch?0:fixed;
+     let {c,form,aligned293}=points?{c:canvas29(img,0)}:prepare292(img,start);
+     // A sideways close-up can also have a landscape frame. Honour
+     // the selected direction if no upright grid was found as delivered.
+     if(!points&&mismatch&&fixed&&!form?.rows?.length){
+      const pixels=stretch2910(c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height));
+      if(!partial293(pixels)?.rows?.length){
+       start=fixed;
+       ({c,form,aligned293}=prepare292(img,start))
+      }
+     }
      if(!points){
       if(rotate){snippets294.delete(p);for(const r of p.rows)snippets294.delete(r)}
       p.turn=file?start:0;p.aligned293=!!aligned293;
@@ -4302,7 +4408,7 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
       };
       await retryGrid()
      }
-     if(!points&&!result?.no&&!result?.suggestion&&session===epoch){
+     if(!points&&!result?.broken&&!result?.no&&!result?.suggestion&&session===epoch){
       try{
        await ensureReader();
        if(session!==epoch)return;
@@ -4326,18 +4432,23 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
       p.message=mismatch?'Arah foto berbeda dari pilihan. Kalau tulisan miring, putar satu kali sampai tegak. Kalau sudah tegak, pilih Tandai tabel.':points?'Posisi kolom belum pas. Tandai ulang bagian tengah No. dan Qty di judul tabel atau isi manual.':'Tabel belum terbaca. Putar foto sampai tulisan tegak. Kalau sudah tegak, pilih Tandai tabel.';
       continue
      }
-     if(original&&p.no&&!result.no&&!result.suggestion){
+     const staleNumber=result.broken&&!result.no&&p.suggestion&&p.no===p.suggestion;
+     if(original&&p.no&&!staleNumber&&!result.no&&!result.suggestion){
       result.no=p.no;result.suggestion=p.suggestion||'';result.keptNo=true
      }
      if(original&&(p.rows.filter(r=>r.name||r.qty||r.id).length>result.rows.length||
         p.rows.filter(r=>r.qty).length>result.rows.filter(r=>r.qty).length||
         p.rows.some((r,i)=>r.desc?.trim()&&alias29(r.desc)!==alias29(result.rows[i]?.desc||''))||
-        (p.no&&canonical29(p.no)!==canonical29(result.no||result.suggestion||'')))){
+        (p.no&&!staleNumber&&canonical29(p.no)!==canonical29(result.no||result.suggestion||'')))){
       p.message='Bacaan baru kurang lengkap, nomor atau deskripsi berbeda. Isian sebelumnya dipertahankan. Periksa dengan foto.';
       continue
      }
      p.suggestion=result.suggestion;
      p.message=result.disputed?'Nomor atas dan bawah terbaca berbeda. Cek potongan No. Faktur di bawah. Konfirmasi hanya kalau cocok atau ketik nomor yang benar.':result.keptNo?'Nomor sebelumnya dipertahankan. Cocokkan lagi dengan foto.':result.suggestion?'Cocokkan No. Faktur dengan foto. Nomor bawah belum terverifikasi.':result.conflict?'Ketik No. Faktur dari baris teratas. Abaikan Reference No.':'No. Faktur atas dan bawah cocok.';
+     if(result.broken){
+      if(!p.no)p.message='Cetakan bergeser. Ketik No. Faktur dari foto dan cek angka yang mirip.';
+      else p.message+=' Cetakan bergeser.'
+     }
      p.message+=' Cek halaman dan semua baris barang.';
      if(!result.rows.length)p.message+=' Tabel belum terbaca. Pilih Tandai tabel untuk mengambil baris barang.';
      else if(result.rows.some(r=>!r.qty))p.message+=' Lengkapi Qty yang kosong.';
