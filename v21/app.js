@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.8</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.9</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -3584,7 +3584,25 @@ async function recognize29(worker,image,progress,f=form29(image)){
     name={...retry,value:cleanText295(retry.value),ambiguous:liter295.test(retry.value)}
    }
   }
-  rows.push({name:name.value.slice(0,160),qty:(q.confidence>=55||corroborated)&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:'',uncertain:name.confidence<80||q.confidence<70||name.ambiguous,checkSize:!!name.ambiguous})
+  // Faint dot-matrix print can fuse words or join a unit to a digit.
+  // For doubtful long names, compare another exposure and scale. Do not
+  // let this pass change litre readings or silently remap an uncertain SKU.
+  if(!cell.shift&&!f.partial&&name.confidence<80&&name.value.length>=12&&!liter295.test(name.value)){
+   const y=f.rows[idx][0],end=Math.min(f.rows[idx+1]?.[0]||f.bottom,y+.094*f.w);
+   const raw=f.crop(.041,Math.max(f.b+.002*f.w,y-.005*f.w),.26,end-.002*f.w,4,3,true);
+   const size=Math.max(2,Math.min(6,Math.round(4300/f.w)));
+   const retry=await read(zoom29(raw,size,size,true),'6','');
+   const v=cleanText295(retry.value);
+   const tokens=t=>t.toUpperCase().replace(/[^A-Z0-9]/g,'');
+   const grams=t=>{const u=tokens(t);return new Set(Array.from(u.slice(1),(_,i)=>u.slice(i,i+2)))};
+   const a=grams(name.value),b=tokens(v);
+   const overlap=[...a].filter(pair=>b.includes(pair)).length/Math.max(1,a.size);
+   if(retry.confidence>=name.confidence+3&&v.length>=name.value.length*.8&&overlap>=.65&&!liter295.test(v)){
+    const changed=name.value.replace(/[^0-9]/g,'')!==v.replace(/[^0-9]/g,'');
+    name={value:v,confidence:Math.min(79,retry.confidence),ambiguous:changed||name.ambiguous,review:true}
+   }
+  }
+  rows.push({name:name.value.slice(0,160),qty:(q.confidence>=55||corroborated)&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:'',uncertain:name.confidence<80||q.confidence<70||name.ambiguous,checkSize:!!name.ambiguous,review:!!name.review})
  }
  return {suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
 }
@@ -3673,7 +3691,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.8 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.9 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
@@ -3705,41 +3723,56 @@ function straight294(c,slope){
    ctx.translate(rotated.width/2,rotated.height/2);ctx.rotate(theta);ctx.drawImage(c,-c.width/2,-c.height/2);
    return rotated
 }
-function prepare292(img,p,manual){
- const initial=p.turn,first=canvas29(img,initial);
- let fallback=null;
+// A capture session uses one direction. Only a per-page action can change it.
+const angles299=[0,3,1];
+const guides299=['HP mendatar. Tulisan FAKTUR tegak di atas.','HP tegak. Arahkan bagian atas faktur ke kanan.','HP tegak. Arahkan bagian atas faktur ke kiri.'];
+function angle299(){
+ try{
+  const a=Number(localStorage.getItem(local272()+':angle299'));
+  if(angles299.includes(a))return a
+ }catch{}
+ return 0
+}
+function choose299(a){
+ if(!angles299.includes(a))return;
+ try{localStorage.setItem(local272()+':angle299',String(a))}
+ catch{toast('Pilihan hanya berlaku untuk sesi ini.')}
+ ui.angle299=a;
+ for(const el of document.querySelectorAll('[data-angle299]'))el.setAttribute('aria-pressed',String(+el.dataset.angle299===a));
+ const guide=$('#guide299');if(guide)guide.textContent=guides299[angles299.indexOf(a)]
+}
+function direction299(){
+ const angle=ui.angle299??angle299();
+ return `<div class="direction299"><div class="label299">Orientasi tetap</div>
+ <div class="modes299" role="group" aria-label="Arah bagian atas faktur">${angles299.map((a,i)=>`<button data-angle299="${a}" aria-pressed="${angle===a}"><span aria-hidden="true" class="paper299 paper${a}"></span>${['Mendatar','Tegak kanan','Tegak kiri'][i]}</button>`).join('')}</div>
+ <div id="guide299">${guides299[angles299.indexOf(angle)]}</div></div>`
+}
+function prepare292(img,turn){
+ const first=canvas29(img,turn);
  const pixels=c=>c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height);
  const adjust=c=>{
   const data=pixels(c),d=data.data,h=new Uint32Array(256);
-  for(let i=0;i<d.length;i+=32)h[d[i]]++;
+  const len=d.length;
+  for(let i=0;i<len;i+=32)h[d[i]]++;
   let peak=255,total=0;
-  while(peak>5&&(total+=h[peak])<d.length/320)peak--;
+  while(peak>5&&(total+=h[peak])<len/320)peak--;
   if(peak<163){
    const gain=Math.min(3,202/peak);
-   for(let i=0;i<d.length;i+=4)d[i]*=gain
+   for(let i=0;i<len;i+=4)d[i]*=gain
   }
   return data
  };
- for(const turn of manual?[initial]:[initial,(initial+2)%4]){
-  let c=turn===initial?first:canvas29(img,turn);
-  let data=adjust(c),form,aligned293=false;
-  try{form=form29(data)}catch{continue}
-  // Undo rotation in both axes so the footer stays aligned with the table.
-  if(Math.abs(form.slope)>.012){
-   const rotated=straight294(c,form.slope);
-   try{
-    const aligned=adjust(rotated),f=form29(aligned);
-    if(f.rows.length){form=f;data=aligned;c=rotated;aligned293=true}
-   }catch{}
-  }
-  if(form.rows.length&&form.a+form.w*.36<c.height){
-   p.turn=turn;
-   return {c,form,aligned293}
-  }
-  if(!fallback)fallback={c,form,turn,aligned293}
+ let form;
+ try{form=form29(adjust(first))}catch{return {c:first}}
+ // Small deskew only. Never flip the image to improve an OCR score.
+ if(Math.abs(form.slope)>.012){
+  const aligned=straight294(first,form.slope);
+  try{
+   const f=form29(adjust(aligned));
+   if(f.rows.length&&f.rows.length>=form.rows.length)return {c:aligned,form:f,aligned293:true}
+  }catch{}
  }
- if(fallback){p.turn=fallback.turn;return fallback}
- return {c:first}
+ return {c:first,form}
 }
 
 // Keep the visual checks in memory only. They never become invoice data.
@@ -3770,7 +3803,8 @@ function clips294(f,p){
 }
 
 
-async function scan29(files,original=null,rotate=false,points=null,cam=null){
+async function scan29(files,original=null,rotate=0,points=null,cam=null){
+ const fixed=cam?.angle??ui.angle299??angle299();
  const state=draft29(),session=epoch;
  if(!current297(state))return;
  if(!original&&files.length+state.pages.length>limit297)return toast('Maksimal '+limit297+' lembar di antrean.');
@@ -3792,12 +3826,26 @@ async function scan29(files,original=null,rotate=false,points=null,cam=null){
     let stage='photo';
     try{
      progress('Memeriksa posisi faktur…');
-     const img=new Image();img.src=points&&p.aligned293?p.preview:src;await img.decode();
-     if(!original)p.turn=img.naturalHeight>img.naturalWidth?3:0;
-     const start=p.turn;
-     const {c,form,aligned293}=points?{c:canvas29(img,p.aligned293?0:start),aligned293:p.aligned293}:prepare292(img,p,rotate);
-     p.aligned293=!!aligned293;
-     if(!points)p.preview=c.toDataURL('image/jpeg',.86);
+     const img=new Image();
+     // Cached previews are already upright. Marked points always refer to that preview.
+     img.src=points?p.preview:src;await img.decode();
+     const prior=file&&original&&Number.isInteger(p.turn)?p.turn:0;
+     const start=points?0:original?(prior+Number(rotate)+4)%4:fixed;
+     // Do not interpret a sideways sheet as a different invoice when the
+     // camera delivered the opposite aspect ratio. Keep it for correction.
+     const wrong=!original&&img.naturalHeight!==img.naturalWidth&&((img.naturalHeight>img.naturalWidth)!==!!fixed);
+     if(wrong){
+      p.turn=0;
+      p.preview=canvas29(img,0).toDataURL('image/jpeg',.95);
+      p.message='Foto tidak sesuai arah yang dipilih. Putar ke kiri atau kanan agar tulisan tegak, atau pilih Baca ulang jika sudah tegak.';
+      img.src='';continue
+     }
+     const {c,form,aligned293}=points?{c:canvas29(img,0)}:prepare292(img,start);
+     if(!points){
+      if(rotate){snippets294.delete(p);for(const r of p.rows)snippets294.delete(r)}
+      p.turn=file?start:0;p.aligned293=!!aligned293;
+      if(file||rotate||aligned293)p.preview=c.toDataURL('image/jpeg',.95)
+     }
      if(!original&&session===epoch){
       await cache296(state,p);save296(state)
      }
@@ -3815,10 +3863,10 @@ async function scan29(files,original=null,rotate=false,points=null,cam=null){
      if(form?.rows.length&&form.a+form.w*.36<c.height)result=await read(form);
      if(!result||!result.rows.length||result.rows.some(r=>!r.qty||!r.name)||(!result.no&&!result.suggestion)){
       progress('Mencari kolom Nama Barang dan Qty…');
-      const turns=points||rotate?[start]:[...new Set([start,0,(start+2)%4])];
-      for(const turn of turns){
+      // A second attempt may refine the crop, never the orientation.
+      const retryGrid=async()=>{
        if(session!==epoch)return;
-       let candidate=points?c:canvas29(img,turn),straightened=false;
+       let candidate=points||!aligned293?c:canvas29(img,start),straightened=false;
        const pixels=candidate.getContext('2d',{willReadFrequently:true}).getImageData(0,0,candidate.width,candidate.height);
        const taps=points?.map(t=>({x:t.x*candidate.width,y:t.y*candidate.height}));
        let found=partial293(pixels,taps);
@@ -3830,7 +3878,7 @@ async function scan29(files,original=null,rotate=false,points=null,cam=null){
          candidate=corrected;found=adjusted;straightened=true
         }
        }
-       if(!found?.rows.length)continue;
+       if(!found?.rows.length)return;
        const alt=await read(found);
        if(straightened&&alt&&alt.suggestion){
         // Resampling can change a faint digit. Do not offer a single-source
@@ -3850,19 +3898,19 @@ async function scan29(files,original=null,rotate=false,points=null,cam=null){
         // or contradicts the ID. Never mix rows from different orientations.
         const score=x=>x.rows.reduce((v,r)=>v+(r.qty?3:0)+(r.name?1:0),0)+(x.no?6:x.suggestion?2:0);
         const id=x=>x.no||x.suggestion;
-        if((result.no&&!alt.no)||(id(result)&&id(alt)&&id(result)!==id(alt))||alt.rows.length<result.rows.length||score(alt)<=score(result))continue
+        if((result.no&&!alt.no)||(id(result)&&id(alt)&&id(result)!==id(alt))||alt.rows.length<result.rows.length||score(alt)<=score(result))return
        }
        if(alt?.rows.some(r=>r.qty||r.name)){
-        result=alt;source=found;p.turn=turn;
-        if(!points){p.aligned293=straightened;p.preview=candidate.toDataURL('image/jpeg',.86)}
-        break
+        result=alt;source=found;
+        if(!points){p.aligned293=straightened;if(candidate!==c)p.preview=candidate.toDataURL('image/jpeg',.95)}
        }
-      }
+      };
+      await retryGrid()
      }
      img.src='';
      if(session!==epoch)return;
      if(!result||(!result.no&&!result.suggestion&&!result.rows.some(r=>r.qty||r.name))){
-      p.message=points?'Posisi kolom belum pas. Tandai ulang bagian tengah No. dan Qty di judul tabel atau isi manual.':'Tabel belum dikenali. Jika tulisan sudah tegak, pilih Tandai tabel. Kalau miring, pilih Putar & baca.';
+      p.message=points?'Posisi kolom belum pas. Tandai ulang bagian tengah No. dan Qty di judul tabel atau isi manual.':'Tabel belum terbaca. Putar foto sampai tulisan tegak. Kalau sudah tegak, pilih Tandai tabel.';
       continue
      }
      p.suggestion=result.suggestion;
@@ -3872,7 +3920,7 @@ async function scan29(files,original=null,rotate=false,points=null,cam=null){
      p.no=result.no||result.suggestion||'';p.page=result.page;p.total=result.total;
      p.rows=result.rows.length?result.rows.map(r=>{
       const item=row29(r.name,r.qty);
-      if(r.checkSize){item.id='';item.remember=false;item.auto297=false}
+      if(r.checkSize||r.review){item.id='';item.remember=false;item.auto297=false}
       return {...item,uncertain:r.uncertain,checkSize:r.checkSize}
      }):[row29()];
      try{clips294(source,p)}catch{snippets294.delete(p)}
@@ -4194,6 +4242,7 @@ function stop297(){
  const cam=camera297;
  if(!cam)return;
  camera297=null;
+ if(cam.resize)window.removeEventListener('resize',cam.resize);
  cam.stream?.getTracks().forEach(t=>t.stop());
  cam.worker?.terminate()
 }
@@ -4207,24 +4256,38 @@ async function burst297(){
  const s=draft29();
  if(!current297(s))return;
  if(s.pages.length>=limit297)return toast('Antrean penuh. Periksa antrean.');
+ const angle=ui.angle299??angle299();
  sheet('Scan beruntun',`<div class="row"><b id="count297"></b><button class="text" id="finish297">Lihat antrean ${ico('right')}</button></div>
- <video id="live297" autoplay muted playsinline></video>
+ <div class="hint299">${guides299[angles299.indexOf(angle)]}</div>
+ <div id="frame299"><video id="live297" autoplay muted playsinline></video><div id="outline299" aria-hidden="true" class="side${angle}"><span>FAKTUR</span></div></div>
  <div id="last297" class="card29" role="status"></div>
  <small id="dupes297" class="warn297" hidden></small>
  <button class="primary wide" id="snap297" disabled>${ico('scan')} Foto lembar</button>
  <input type="file" accept="image/*" capture="environment" id="native297" hidden>
  <button class="text wide" id="fallback297">Pakai kamera HP</button>
  ${note296(s)}`);
- const cam=camera297={},video=$('#live297'),snap=$('#snap297'),native=$('#native297'),last=$('#last297'),count=$('#count297');
+ const cam=camera297={angle},video=$('#live297'),snap=$('#snap297'),native=$('#native297'),last=$('#last297'),count=$('#count297');
  count.textContent=s.pages.length+' / '+limit297+' lembar';
  last.textContent='Menyiapkan kamera…';
  const ready=()=>{
-  snap.disabled=s.pages.length>=limit297||!!s.conflict297;
-  if(snap.disabled)snap.textContent='Periksa antrean'
+  const full=s.pages.length>=limit297||!!s.conflict297;
+  if(video.videoWidth&&!cam.native){
+   const frame=$('#frame299'),ratio=video.videoWidth/video.videoHeight;
+   const height=window.innerWidth>window.innerHeight&&window.innerHeight<=530?77:44;
+   frame.style.width='min(100%, '+(ratio*height)+'vh)';
+   frame.style.aspectRatio=String(ratio);
+   video.style.height='auto'
+  }
+  const wrong=!cam.native&&video.videoWidth&&((video.videoWidth<video.videoHeight)!==!!angle);
+  snap.disabled=!!(full||wrong||busy);
+  if(full)snap.textContent='Periksa antrean';
+  else if(wrong)snap.textContent=angle?'Tegakkan HP atau pakai kamera HP':'Putar HP mendatar atau pakai kamera HP';
+  else snap.innerHTML=ico('scan')+(s.pages.length?' Foto berikutnya':' Foto lembar');
+  $('#outline299').hidden=!!wrong
  };
  function fallback(){
   cam.stream?.getTracks().forEach(t=>t.stop());cam.stream=null;cam.native=true;
-  video.hidden=true;$('#fallback297').hidden=true;
+  $('#frame299').hidden=true;video.hidden=true;$('#fallback297').hidden=true;
   last.textContent='Ketuk Foto lembar untuk membuka kamera HP. Setiap hasil masuk ke draf.';
   ready()
  }
@@ -4239,16 +4302,16 @@ async function burst297(){
   const p=s.pages[n];
   count.textContent=s.pages.length+' / '+limit297+' lembar';
   last.innerHTML=`<b>${p.no?'Faktur '+esc(p.no):'Nomor belum terbaca'}</b><small class="note29">${p.rows.filter(r=>r.qty||r.name).length} baris terbaca · Periksa di antrean</small><small class="warn297" data-warn297="${n}" hidden></small>`;
-  if(!snap.disabled)snap.innerHTML=ico('scan')+' Foto berikutnya';
+
   check297(s);render()
  }
  $('#finish297').onclick=()=>{if(!busy)scanHome29()};
  $('#fallback297').onclick=()=>{if(!busy)fallback()};
  native.onchange=()=>{const file=native.files[0];native.value='';void read(file)};
  snap.onclick=async()=>{
-  if(busy||camera297!==cam||!current297(s))return;
+  if(busy||snap.disabled||camera297!==cam||!current297(s))return;
   if(cam.native){native.click();return}
-  snap.disabled=true;
+  cam.capturing=true;snap.disabled=true;
   try{
    const canvas=document.createElement('canvas');
    canvas.width=video.videoWidth;canvas.height=video.videoHeight;
@@ -4258,6 +4321,7 @@ async function burst297(){
    if(!blob)throw Error();
    await read(blob)
   }catch{if(camera297===cam)fallback()}
+  finally{cam.capturing=false}
  };
  try{
   const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1920}}});
@@ -4265,7 +4329,9 @@ async function burst297(){
   video.srcObject=cam.stream=stream;
   await video.play();
   if(camera297===cam&&!cam.native){
-   last.textContent='Pastikan seluruh faktur masuk bingkai. Tunggu sampai tombol foto aktif lagi untuk lembar berikutnya.';
+   video.onresize=cam.resize=()=>{if(camera297===cam&&!cam.native&&!busy&&!cam.capturing)ready()};
+   window.addEventListener('resize',cam.resize);
+   last.textContent='Paskan kertas di bingkai. Tunggu tulisan tajam sebelum memotret.';
    ready()
   }
  }catch{if(camera297===cam)fallback()}
@@ -4386,7 +4452,8 @@ async function existing29(keys){
 function scanHome29(){
  const state=draft29(),pages=state.pages;
  save296(state);
- sheet('Scan faktur',`<div class="hero29"><span class="tile blue">${ico('scan')}</span><b>Barang keluar</b><small>Foto satu lembar penuh, lurus dan terang. Pastikan nomor di pojok bawah terlihat.</small>
+ sheet('Scan faktur',`<div class="hero29"><span class="tile blue">${ico('scan')}</span><b>Barang keluar</b><small>Pastikan keempat sudut dan nomor di kanan bawah terlihat jelas.</small>
+ ${direction299()}
  <input type="file" id="cam29" accept="image/*" capture="environment" hidden><input type="file" id="files29" accept="image/*" multiple hidden>
  <button class="primary wide" id="burst297">${ico('scan')} Scan beruntun</button>
  <div class="pair29"><button class="soft" id="take29">${ico('scan')} Kamera</button><button class="soft" id="pick29">${ico('upload')} Galeri</button></div></div>
@@ -4399,6 +4466,7 @@ function scanHome29(){
  ${pages.length?`<button class="primary wide" id="review29">Tinjau stok keluar ${ico('arrow')}</button>`:''}
  ${pages.length?'<button class="text wide red" id="clear297">Kosongkan draf</button>':''}
  <small class="note29">Draf dan foto tetap di browser ini untuk akunmu, termasuk setelah keluar akun. Hapus draf jika HP dipakai bersama. Stok berubah setelah konfirmasi akhir.</small>`);
+ for(const el of document.querySelectorAll('[data-angle299]'))el.onclick=()=>choose299(+el.dataset.angle299);
  $('#burst297').onclick=burst297;
  if($('#clear297'))$('#clear297').onclick=()=>clear297(state);
  check297(state);
@@ -4468,8 +4536,9 @@ function edit29(p,focus){
  <small class="warn297" role="status" data-warn297="${pages.indexOf(p)}" hidden></small>
  <small id="dupes297" class="warn297" hidden></small>
  ${p.preview?`<button id="photo29" aria-label="Perbesar foto"><img alt="Lembar faktur"></button>
- <small>Ketuk foto untuk zoom</small>
- <div class="pair29"><button class="soft" id="retry292">${ico('refresh')} Baca ulang</button><button id="turn29" class="text">Putar & baca</button></div>`:''}
+ <small>Ketuk foto untuk zoom. Putar hanya lembar ini untuk membaca ulang.</small>
+ <div class="turns299"><button class="soft" data-turn299="3">↶ Kiri</button><button class="soft" data-turn299="2">180°</button><button class="soft" data-turn299="1" id="turn29">Kanan ↷</button></div>
+ <button class="text wide" id="retry292">${ico('refresh')} Baca ulang tanpa putar</button>`:''}
  ${p.message?`<div class="warn29">${esc(p.message)}</div>`:'<small>Gunakan No. Faktur di atas atau di pojok kanan bawah. Abaikan Reference No.</small>'}
  ${snippets294.get(p)?`<img src="${esc(snippets294.get(p))}" alt="Baris nomor pada foto" style="display:block;width:100%;max-width:370px;border-radius:7px;margin:8px auto">`:''}
  ${p.suggestion?`<button id="use293" class="primary wide">Konfirmasi No. Faktur ${esc(p.suggestion)}</button>`:''}
@@ -4504,9 +4573,9 @@ function edit29(p,focus){
    if((p.no||p.page||p.total||p.rows.some(r=>r.id||r.qty||r.name))&&!confirm('Baca ulang foto? Isian lembar ini akan diganti jika berhasil.'))return;
    scan29([p.file],p)
   };
-  $('#turn29').onclick=()=>{
-   if(!confirm('Putar 90° dan baca ulang? Isian lembar ini akan diganti jika berhasil.'))return;
-   p.turn=(p.turn+1)%4;scan29([p.file],p,true)
+  for(const b of document.querySelectorAll('[data-turn299]'))b.onclick=()=>{
+   if((p.no||p.page||p.total||p.rows.some(r=>r.id||r.qty||r.name))&&!confirm('Putar dan baca ulang? Isian lembar ini akan diganti jika berhasil.'))return;
+   scan29([p.file],p,+b.dataset.turn299)
   }
  }
  const dirty=()=>{p.checked=false;$('#confirm29').checked=false};
