@@ -791,3 +791,36 @@ dialog{overflow-y:auto;overflow-x:hidden}
 #pick16 .choose16 input{margin-right:4px}
 #queue16 .item>svg{width:16px}
 @media(max-width:360px){#queue16 .tabs button{font-size:12px}}
+
+/* Kelola katalog */
+.catalogLinks17{display:flex;gap:12px;align-items:center;flex-shrink:0}
+.catalogLinks17 button.text{padding:0 2px;min-width:44px}
+.catalogLinks17 svg{width:17px;height:17px}
+#manage17 .tabs{margin:5px 0 12px}
+#manage17 .row{min-height:42px;font-size:14px}
+#manage17 .hint17{display:block;color:var(--muted);margin-top:10px;font-size:13px}
+#choices17,#lines17{overflow:auto;border-radius:16px;background:var(--soft)}
+#lines17:empty{display:none}
+.entry17{width:100%;display:flex;align-items:center;gap:12px;padding:12px 14px;text-align:left;margin:0;cursor:pointer;font-size:14px;font-weight:400}
+.entry17+.entry17{border-top:1px solid var(--line)}
+.entry17 input[type=checkbox]{width:21px;height:21px;min-height:0;flex:none;margin:0;accent-color:var(--brand)}
+.entry17:has(:checked){background:var(--pale)}
+.entry17 small,.summary17 small{display:block;color:var(--muted);font-size:13px}
+.entry17 b{font-size:15px;color:var(--fg)}
+.entry17 strong{display:block;font-size:13px;margin-top:5px}
+.bar17 .pair{margin-top:0}
+.bar17 button.soft{padding:10px 5px;font-size:14px;width:100%}
+.danger17{background:var(--blush);color:var(--red)}
+.commit17{min-height:48px;border-radius:15px;color:white;background:#bf304a;padding:12px;font-size:15px}
+.summary17{padding:14px 16px;background:var(--pale);border-radius:16px;margin:0 0 12px}
+.summary17 strong{display:block;font-size:18px}
+.summary17 p{margin:6px 0 0;font-size:14px;color:var(--fg)}
+.summary17.stop17{background:var(--sand);color:var(--amber)}
+#lines17 .entry17{cursor:default}
+#review17 label{display:block;margin-top:16px}
+#review17 .text.wide{margin-top:4px}
+@media(max-width:380px){.catalogLinks17{gap:7px}.catalogLinks17 svg{display:none}.catalogLinks17 button.text{font-size:13px}}
+#choices17{max-height:245px;max-height:clamp(155px,calc(86vh - 408px),400px)}
+#lines17{max-height:190px;max-height:clamp(150px,calc(86vh - 445px),355px)}
+.entry17 input[type=checkbox]{accent-color:#3166e4}
+@supports not (inset:0){.entry17 .grow{margin-left:11px}.catalogLinks17 .text+.text{margin-left:9px}#lines17 .grow{margin-left:0}}

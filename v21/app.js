@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+ trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
  person:'M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
  team:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2m10-14a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m2 4a5 5 0 0 1 4 5v1',
  star:'M12 2l3.05 6.24 6.89 1-4.98 4.85 1.17 6.85L12 17.7 5.87 21l1.17-6.91-4.98-4.85 6.89-1z',
@@ -62,7 +63,7 @@ function closeSheet(){stopScanner();if(dialog.open)dialog.close();$('#body').tex
 dialog.oncancel=e=>{if(busy)e.preventDefault()};
 dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClientRect().top)closeSheet()};
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
-const appVersion = "2.9.16";
+const appVersion = "2.9.17";
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
  sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow ${appVersion}</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
@@ -259,7 +260,8 @@ function editItem(v){
  <small>Perubahan berlaku untuk seluruh produk. Nama varian lama tetap sama.</small></details>
  <label>Stok minimum<input name="minimum" type="number" min="0" max="999999999" required inputmode="numeric" value="${v.minimum_stock}"></label>
  <button class="primary wide">Simpan perubahan</button>
- <button type="button" class="text wide danger24" data-archive="${v.id}">${ico('archive')} Arsipkan SKU ini</button></form>`);
+ <button type="button" class="text wide danger24" data-archive="${v.id}">${ico('archive')} Arsipkan SKU ini</button>
+ <button type="button" class="soft wide danger17" data-delete17="${esc(v.id)}">${ico('trash')} Hapus permanen varian</button></form>`);
  const form=$('#editItem');
  hook28(form);mount281(form);
  const initial2915=JSON.stringify([...new FormData(form)]);
@@ -297,6 +299,170 @@ function archiveItem(v){
  ${reason?'':`<button id="archiveConfirm" class="primary">${restore?'Pulihkan':'Arsipkan'}</button>`}</div>`);
  if(!reason)$('#archiveConfirm').onclick=()=>catalogChange(v,{op:restore?'restore':'archive'},restore?'SKU dipulihkan.':'SKU dipindahkan ke arsip.')
 }
+const sql2917="-- StockFlow 2.9.17 · Kelola katalog. Jalankan sekali sesudah aktivasi 2.9.16.\n-- Pemasangan hanya menambahkan fungsi. Tidak ada produk atau stok yang diubah.\nbegin;\nset local lock_timeout='5s';\ndo $check$\nbegin\n if to_regprocedure('public.sf2916_import(uuid,jsonb)') is null\n    or to_regclass('public.sf272_batches') is null then\n  raise exception 'Aktifkan stok awal 2.7.2 dan impor katalog 2.9.16 dahulu.';\n end if;\nend $check$;\n\n-- A null expected plan only previews. Applying recomputes the complete selection\n-- under the same catalogue locks as import/move. Never skip a protected row.\ncreate or replace function public.sf2917_manage(p_action text,p_ids uuid[],p_expected jsonb)\nreturns jsonb language plpgsql security definer set search_path='' set lock_timeout='5s' as $fn$\ndeclare\n parent public.products%rowtype;\n targets uuid[]; report jsonb; blocked boolean; changed integer;\nbegin\n perform 1 from public.profiles where user_id=auth.uid() and sf_active and role='leader' for share;\n if not found then raise exception 'Hanya Leader aktif yang bisa mengelola katalog.'; end if;\n if p_action='check' then return '{\"ready\":true}'::jsonb; end if;\n if p_action is null or p_action not in ('delete','archive','product')\n   or coalesce(cardinality(p_ids),0)=0 or array_ndims(p_ids)<>1\n   or cardinality(p_ids)<>(select count(distinct k) from unnest(p_ids) k)\n   or (p_action='product' and cardinality(p_ids)<>1)\n then raise exception 'Periksa pilihan katalog.'; end if;\n\n if p_expected is not null then\n  lock table public.products,public.variants in share row exclusive mode;\n end if;\n if p_action='product' then\n  select * into parent from public.products where id=p_ids[1];\n  if not found then raise exception 'Produk sudah berubah. Sinkronkan katalog.';end if;\n  if exists(select 1 from public.sf272_batches b cross join lateral jsonb_array_elements(b.items) e\n   where b.status='pending' and public.sf272_key(e->>'name')=public.sf272_key(parent.name))\n   then raise exception 'Selesaikan kiriman stok awal untuk produk ini terlebih dahulu.'; end if;\n  select coalesce(array_agg(id),'{}'::uuid[]) into targets from public.variants where product_id=parent.id;\n else\n  targets:=p_ids;\n end if;\n\n with chosen as (\n  select v.*,p.name,p.category from public.variants v join public.products p on p.id=v.product_id\n    where v.id=any(targets)\n ), reviewed as (\n  select v.*,case\n   when v.label ~* '^\\[SF27:' then 'SKU khusus retur atau barang rusak.'\n   when p_action='archive' and v.archived_at is not null then 'Sudah diarsipkan.'\n   when v.stock<>0 then 'Stok masih ada.'\n   when exists(select 1 from public.stock_counts c where c.variant_id=v.id and c.status='pending') then 'Ada opname menunggu persetujuan.'\n   when exists(select 1 from public.products p where right(p.category,length(v.sku)+2)='@'||v.sku||'⟧') then 'Dipakai sebagai komponen produk.'\n   when exists(select 1 from public.variants x where x.label in ('[SF27:R:'||v.sku||']','[SF27:D:'||v.sku||']')\n     and (p_action<>'archive' or x.stock<>0)) then 'Terhubung ke data retur atau rusak.'\n   when exists(select 1 from public.sf272_batches b cross join lateral jsonb_array_elements(b.items) e\n     where b.status='pending' and public.sf2915_key(e->>'name',e->>'label')=public.sf2915_key(v.name,v.label)) then 'Ada pengajuan stok awal.'\n   when p_action='archive' then null\n   when exists(select 1 from public.stock_movements m where m.variant_id=v.id) then 'Ada riwayat transaksi.'\n   when v.last_verified_at is not null or exists(select 1 from public.stock_counts c where c.variant_id=v.id) then 'Ada riwayat hitung fisik.'\n   when v.sf_bins is not null or exists(select 1 from public.sf_location_log l where l.variant_id=v.id) then 'Ada rincian atau riwayat lokasi.'\n  end reason from chosen v\n )\n select jsonb_build_object('action',p_action,'product',case when parent.id is not null then\n  jsonb_build_object('id',parent.id,'name',parent.name,'category',parent.category) end,\n  'items',coalesce(jsonb_agg(jsonb_build_object('id',id,'sku',sku,'name',name,'label',label,'product_id',product_id,\n   'category',category,'stock',stock,'waiting',sf_waiting,'archive',archived_at,'rev',sf_rev,'catalog',sf_catalog_rev,\n   'reason',reason) order by sku),'[]'::jsonb)),coalesce(bool_or(reason is not null),false)\n into report,blocked from reviewed;\n if jsonb_array_length(report->'items')<>cardinality(targets) then\n  raise exception 'Ada SKU yang tidak ditemukan. Sinkronkan katalog.'; end if;\n if p_expected is null then return report;end if;\n if report is distinct from p_expected then raise exception 'Katalog berubah. Periksa ulang pilihan sebelum melanjutkan.';end if;\n if blocked then raise exception 'Pilihan masih memuat SKU yang dilindungi.';end if;\n\n if p_action='archive' then\n  update public.variants set archived_at=now(),sf_catalog_rev=sf_catalog_rev+1 where id=any(targets);\n else\n  delete from public.variants where id=any(targets);\n end if;\n get diagnostics changed=row_count;\n if changed<>cardinality(targets) then raise exception 'Jumlah SKU berubah. Proses dibatalkan.'; end if;\n if p_action='product' then\n  delete from public.products where id=parent.id;\n  if not found then raise exception 'Produk sudah berubah.';end if;\n end if;\n return jsonb_build_object('done',true,'changed',changed,'action',p_action);\nend $fn$;\nrevoke all on function public.sf2917_manage(text,uuid[],jsonb) from public,anon,authenticated;\ngrant execute on function public.sf2917_manage(text,uuid[],jsonb) to authenticated;\nnotify pgrst,'reload schema';\ncommit;\n";
+// 2.9.17 · A null expected plan is read-only. The server always rechecks at commit.
+function activate17(resume){
+ if(!leader())return;
+ const project=new URL(window.STOCKFLOW_CONFIG.url).hostname.split('.')[0];
+ sheet('Aktifkan kelola katalog',`<p>Jalankan sekali untuk tim. Aktivasi tidak menghapus data atau mengubah stok.</p>
+ <div class="step271"><b>1. Salin kode aktivasi</b><button class="soft wide" id="copy17">${ico('batch')} Salin SQL 2.9.17</button></div>
+ <div class="step271"><b>2. Jalankan di Supabase</b><p>Di proyek gudang, tempel ke kueri baru dan tekan Run. Kembali setelah berhasil.</p>
+ <a class="soft wide" href="https://supabase.com/dashboard/project/${project}/sql/new" target="_blank" rel="noopener noreferrer">Buka SQL Editor ${ico('arrow')}</a></div>
+ <button class="primary wide" id="verify17">Cek aktivasi</button>`);
+ const copy=$('#copy17');
+ copy.onclick=async()=>{
+  try{await navigator.clipboard.writeText(sql2917);copy.textContent='SQL tersalin ✓'}
+  catch{let area=$('#raw17');if(!area){area=document.createElement('textarea');area.id='raw17';area.readOnly=true;area.value=sql2917;copy.after(area)}area.select();toast('Tekan lama, pilih semua, lalu salin kode.')}
+ };
+ $('#verify17').onclick=()=>open17(resume,true)
+}
+const rpc17=(action,ids=[],expected=null)=>rpc('sf2917_manage',{p_action:action,p_ids:ids,p_expected:expected});
+function open17(resume=()=>manage17(),verify=false){
+ if(!leader())return;
+ const session=epoch;
+ run(async()=>{
+  try{
+   const x=await rpc17('check');
+   if(session!==epoch||!leader())return;
+   if(x?.ready!==true)throw Error('Periksa aktivasi 2.9.17.');
+   await load();
+   if(session===epoch&&leader())return resume()
+  }catch(e){
+   if(session!==epoch)return;
+   if(missing272(e))return verify?toast('Aktivasi belum terdeteksi. Periksa hasil Run lalu coba lagi.'):activate17(resume);
+   throw e
+  }
+ })
+}
+function manage17(mode='active',q='',ids=new Set()){
+ if(!leader())return;
+ const parent=mode==='product',arch=mode==='archived';
+ const variants=[...byId.values()].filter(v=>!isBucket27(v)&&!bucket27(v.label));
+ const groups=new Map(products.map(p=>[p.id,[]]));
+ for(const v of variants)groups.get(v.product_id)?.push(v);
+ const rows=parent?products:variants.filter(v=>!!v.archived_at===arch);
+ const chosen=new Set(rows.filter(v=>ids.has(v.id)).map(v=>v.id));
+ const hint=parent?'Termasuk semua varian aktif dan arsip. Pilih satu produk untuk ditinjau.':arch?'Untuk memulihkan SKU, buka Produk → Arsip.':'Pilih satu atau beberapa SKU. Stok dan riwayat akan diperiksa sebelum konfirmasi.';
+ sheet('Kelola katalog',`<div id="manage17">
+ ${tabs('mode17',[['active','Varian'],['product','Produk induk'],['archived','Arsip']],mode)}
+ ${search(parent?'Cari produk induk':'Cari produk, varian atau SKU',q,'query17')}
+ <small class="hint17">${hint}</small>
+ <div class="row"><b id="total17" aria-live="polite"></b>${parent?'':'<button class="text" id="select17"></button>'}</div>
+ <div id="choices17"></div>
+ ${parent?'':`<div class="bar17"><div class="row"><b id="size17"></b><button class="text" id="clear17">Kosongkan pilihan</button></div>
+ <div class="${arch?'':'pair'}">${arch?'':'<button id="archive17" class="soft">Arsipkan</button>'}<button id="delete17" class="soft danger17">Hapus permanen</button></div></div>`}
+ </div>`);
+ const field=$('#query17'),box=$('#choices17'),all=$('#select17');
+ let list=[];
+ for(const btn of document.querySelectorAll('#manage17 [data-mode17]'))btn.onclick=()=>{if(!busy&&btn.dataset.mode17!==mode)manage17(btn.dataset.mode17)};
+ const back=()=>manage17(mode,field.value,chosen);
+ const update=()=>{
+  $('#total17').textContent=N(list.length)+(parent?' produk':' varian');
+  if(parent)return;
+  all.disabled=!list.length;
+  all.textContent=list.length&&list.every(v=>chosen.has(v.id))?'Batal pilih hasil':'Pilih semua hasil';
+  $('#size17').textContent=N(chosen.size)+' dipilih';
+  for(const b of document.querySelectorAll('.bar17 button'))b.disabled=!chosen.size
+ };
+ const draw=()=>{
+  list=rows.filter(v=>matches(parent?v.name+' '+v.category:v.index,field.value));
+  box.innerHTML=list.map((v,i)=>{
+   if(parent){
+    const a=groups.get(v.id),n=a.filter(v=>v.archived_at).length;
+    return `<button class="entry17" data-parent17="${i}"><span class="tile blue">${ico('box')}</span><span class="grow"><b>${esc(v.name)}</b><small>${a.length?N(a.length-n)+' aktif · '+N(n)+' arsip':'Belum ada SKU'}</small></span>${ico('right')}</button>`
+   }
+   return `<label class="entry17"><input type="checkbox" value="${i}" ${chosen.has(v.id)?'checked':''}><span class="grow"><b>${esc(v.name)}</b><span>${esc(v.label)}</span><small>${join(v.sku,arch?'Arsip':'',v.sf_waiting?stage16(v):N(v.stock)+' unit')}</small></span></label>`
+  }).join('')||empty('Tidak ada hasil.');
+  update()
+ };
+ field.oninput=draw;draw();
+ if(parent){
+  box.onclick=e=>{const b=e.target.closest('[data-parent17]');if(b&&!busy)preview17('product',[list[+b.dataset.parent17].id],back)};
+  return
+ }
+ box.onchange=e=>{const v=list[+e.target.value];if(v){if(e.target.checked)chosen.add(v.id);else chosen.delete(v.id);update()}};
+ all.onclick=()=>{const op=list.every(v=>chosen.has(v.id))?'delete':'add';for(const v of list)chosen[op](v.id);draw()};
+ $('#clear17').onclick=()=>{chosen.clear();draw()};
+ if(!arch)$('#archive17').onclick=()=>preview17('archive',[...chosen],back);
+ $('#delete17').onclick=()=>preview17('delete',[...chosen],back)
+}
+function localReason17(id){
+ if(id in ui.cart||id in ui.physical||Object.values(ui.cap28).includes(id))return 'Ada di draf transaksi atau opname pada perangkat ini.';
+ if(ui.scan29?.pages?.some(p=>p.rows?.some(r=>r.id===id)))return 'Ada di draf faktur pada perangkat ini.';
+ return ''
+}
+function draftParent17(p){
+ if(!p)return false;
+ const d=draft272();
+ return [...d.rows,d.form].some(row=>row?.name&&key272(row.name)===key272(p.name)&&(row.label||String(row.qty??'')))
+}
+function preview17(action,ids,back){
+ if(!leader()||!ids.length)return;
+ return run(()=>fetchPlan17(action,ids,back))
+}
+async function fetchPlan17(action,ids,back){
+ const session=epoch;
+ const plan=await rpc17(action,ids);
+ if(session!==epoch||!leader())return;
+ if(!plan||plan.action!==action||!Array.isArray(plan.items))throw Error('Gagal memuat pratinjau. Coba lagi.');
+ review17(plan,ids,back,session)
+}
+function review17(plan,ids,back,session){
+ const {action,items,product}=plan,arch=action==='archive';
+ const blocked=items.filter(x=>x.reason||localReason17(x.id));
+ const draft=draftParent17(product);
+ const safe=items.filter(x=>!x.reason&&!localReason17(x.id));
+ const stop=blocked.length>0||draft;
+ const count=N(items.length)+' varian';
+ const summary=product?'1 produk dan '+count:count;
+ const label=arch?'Arsipkan':'Hapus permanen';
+ const intro=arch?'Varian akan disembunyikan dari katalog aktif. Riwayat tetap ada dan bisa dipulihkan lewat Arsip.':
+ (product?'Produk induk dan semua variannya, termasuk arsip, akan dihapus.':'Hanya varian terpilih yang dihapus. Produk induk tetap ada.')+' Penghapusan berlaku untuk seluruh tim dan tidak bisa dibatalkan.';
+ const line=x=>`<div class="entry17"><span class="grow"><b>${esc(x.name)}</b><span>${esc(x.label)}</span><small>${join(x.sku,x.archive?'Arsip':'',x.waiting?'Belum dihitung':N(x.stock)+' unit')}</small>
+ ${x.reason||localReason17(x.id)?'<strong class="red">'+esc(x.reason||localReason17(x.id))+'</strong>':''}</span></div>`;
+ sheet(arch?'Tinjau arsip':'Tinjau penghapusan',`<div id="review17">
+ <button id="back17" class="text">‹ Kembali</button>
+ <div class="summary17 ${stop?'stop17':''}"><strong>${esc(product?.name||summary)}</strong>
+ ${product?`<small>${join(product.category.split('⟦')[0].trim(),count)}</small>`:''}
+ <p>${stop?(draft?'Ada draf stok awal untuk produk ini di HP ini. Selesaikan dulu. ':'')+(blocked.length?N(blocked.length)+' varian dilindungi. ':'')+'Tidak ada perubahan.':intro}</p></div>
+ <div id="lines17">${[...blocked,...safe].map(line).join('')}</div>
+ ${stop?`<button class="soft wide" id="revise17">${!product&&safe.length?'Pilih ulang '+N(safe.length)+' varian yang memenuhi syarat':'Kembali ke pilihan'}</button>`:`
+ ${arch?'':'<label>Ketik HAPUS untuk konfirmasi<input id="word17" autocomplete="off" autocapitalize="characters" placeholder="HAPUS"></label>'}
+ <button id="apply17" class="wide ${arch?'primary':'commit17'}" ${arch?'':'disabled'}>${label} · ${summary}</button>
+ <button id="cancel17" class="text wide">Batal</button>`}
+ </div>`);
+ $('#back17').onclick=back;
+ if(stop){
+  $('#revise17').onclick=()=>!product&&safe.length?manage17(safe[0].archive?'archived':'active','',new Set(safe.map(v=>v.id))):back();
+  return
+ }
+ const word=$('#word17'),apply=$('#apply17');
+ const confirmed=()=>arch||word.value.trim()==='HAPUS';
+ if(word)word.oninput=()=>{apply.disabled=!confirmed()};
+ $('#cancel17').onclick=back;
+ apply.onclick=()=>run(async()=>{
+  if(!confirmed()||!leader()||session!==epoch||!apply.isConnected)return;
+  if(items.some(x=>localReason17(x.id))||draftParent17(product))return review17(plan,ids,back,session);
+  apply.disabled=true;
+  if(word)word.disabled=true;
+  let r;
+  try{r=await rpc17(action,ids,plan)}
+  catch(e){
+   if(session!==epoch)return;
+   throw Error(e.code?e.message+' Kembali dan periksa ulang.':'Koneksi terputus. Sinkronkan katalog untuk memeriksa hasilnya.')
+  }
+  if(session!==epoch)return;
+  if(!r?.done||r.action!==action||r.changed!==items.length)throw Error('Sinkronkan katalog untuk memeriksa hasilnya.');
+  for(const v of items){
+   delete ui.cap28[v.id];delete ui.zones[v.id];
+   if(!arch)stars27().delete(v.id)
+  }
+  if(!arch)try{localStorage.setItem(pref25()+'-stars',JSON.stringify([...stars27()]))}catch{}
+  ui.q='';ui.favOnly=false;ui.limit=40;ui.filter='Semua';
+  await saved(summary+(arch?' diarsipkan.':' dihapus permanen.'))
+ })
+}
+
 function showArchive(){
  sheet('Arsip produk',search('Cari produk atau SKU','','archiveQuery')+'<div id="archiveRows"></div>');
  const update=()=>{
@@ -376,7 +542,7 @@ function results(){
  a=catalogRows26();
  if(ui.favOnly&&!a.length)return empty(favorites27().length?'Tidak ada favorit yang sesuai filter.':'Buka detail produk lalu ketuk Favorit. Tersimpan untuk akun ini di perangkat ini.','star');
  if(ui.grouped)return launch16()+noVariant281()+groups26(a);
- return launch16()+noVariant281()+`<div class="row sku24"><small>${N(a.length)} SKU · ${a.length&&a.every(v=>v.sf_waiting)?'Belum dihitung':N(a.reduce((s,v)=>s+Number(v.stock),0))+' unit'}</small>${leader()?`<button class="text" data-archives>${ico('archive')} Arsip</button>`:''}</div><div class="list">${a.slice(0,ui.limit).map(v=>stockRow(v)).join('')||(noVariant281()?'':empty('Tidak ada varian yang cocok.'))}</div>`+more(a);
+ return launch16()+noVariant281()+`<div class="row sku24"><small>${N(a.length)} SKU · ${a.length&&a.every(v=>v.sf_waiting)?'Belum dihitung':N(a.reduce((s,v)=>s+Number(v.stock),0))+' unit'}</small>${leader()?`<span class="catalogLinks17"><button class="text" data-manage17>${ico('edit')} Kelola</button><button class="text" data-archives>${ico('archive')} Arsip</button></span>`:''}</div><div class="list">${a.slice(0,ui.limit).map(v=>stockRow(v)).join('')||(noVariant281()?'':empty('Tidak ada varian yang cocok.'))}</div>`+more(a);
 }
 const more=a=>a.length>ui.limit?'<button class="soft wide" data-more>Tampilkan lagi</button>':'';
 // Locations: a blank label, a free-text label, or per-place balances with a computed remainder.
@@ -1990,7 +2156,7 @@ function groups26(rows){
  }
  const list=[...groups.values()].sort((a,b)=>a[0].name.localeCompare(b[0].name,'id'));
  const units=a=>N(a.reduce((s,v)=>s+Number(v.stock),0));
- return `<div class="row sku24"><small>${N(list.length)} produk · ${N(rows.length)} SKU · ${rows.length&&rows.every(v=>v.sf_waiting)?'Belum dihitung':units(rows)+' unit'}</small>${leader()?`<button class="text" data-archives>${ico('archive')} Arsip</button>`:''}</div>
+ return `<div class="row sku24"><small>${N(list.length)} produk · ${N(rows.length)} SKU · ${rows.length&&rows.every(v=>v.sf_waiting)?'Belum dihitung':units(rows)+' unit'}</small>${leader()?`<span class="catalogLinks17"><button class="text" data-manage17>${ico('edit')} Kelola</button><button class="text" data-archives>${ico('archive')} Arsip</button></span>`:''}</div>
  ${ui.q||ui.filter!=='Semua'?'<small class="note26">Total hanya mencakup varian yang sesuai filter.</small>':''}
  <div class="groups26">${list.slice(0,ui.limit).map(a=>{
   const v=a[0],low=a.filter(x=>!x.sf_waiting&&status(x)!=='Tersedia').length,waiting=a.filter(x=>x.sf_waiting).length;
@@ -2799,6 +2965,8 @@ document.addEventListener('click',e=>{
  case 'more':ui.limit+=40;if(ui.grouped&&ui.page==='box')refreshGroups26();else $('#results').innerHTML=results();break;
  case 'barcode':showBarcode(find(v));break;
  case 'scan':scan24();break;
+ case 'manage17':open17();break;
+ case 'delete17':open17(()=>fetchPlan17('delete',[v],()=>{const x=find(v);if(x&&!x.archived_at)editItem(x);else manage17()}));break;
  case 'archives':if(leader())showArchive();break;
  case 'archive':if(leader())archiveItem(find(v));break;
  case 'relocate2915':if(leader())open2915(find(v));break;
