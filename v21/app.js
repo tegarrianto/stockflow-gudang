@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.11</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.12</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -3738,6 +3738,157 @@ async function oilRead2911(f,i,base,read){
  return {value:chosen.text,confidence:chosen.confidence,review:changed||base.review,ambiguous:!agreed,oilCheck:changed}
 }
 
+// Detect thin strokes such as a single printed 1 in the centre of Qty.
+// Refine a partial grid only when the old rows are still represented.
+function rows2912(f){
+ if(!f?.partial||!f.grid||f.grid[3]==null||f.grid[4]==null)return f;
+ const {w,b,bottom,L,grid,crop}=f;
+ const left=(grid[3]-L)/w+.008,right=(grid[4]-L)/w-.008;
+ if(right-left<.024||right-left>.079||bottom-b<.013*w)return f;
+ const c=crop(left,b,right,bottom,3,5,true),groups=[];
+ for(let j=1;j<c.height-1;j++){
+  let n=0;
+  for(let x=0;x<c.width;x++)if(c.data[j*c.width+x]<145)n++;
+  if(n<Math.max(1,Math.round(.00125*w))||n>.77*c.width)continue;
+  const prior=groups[groups.length-1];
+  if(prior&&b+j-prior[1]<=Math.max(1,w*.0017))prior[1]=b+j;
+  else groups.push([b+j,b+j])
+ }
+ const all=groups.filter(([y,z])=>z-y>=.006*w&&z-y<=.021*w&&y-b>.0015*w);
+ if(!all.length||all.length>20||all.length<f.rows.length||
+   !f.rows.every(([u,v])=>all.some(([y,z])=>v>=y&&u<=z))||
+   all.some(([y,z],i)=>i&&(y+z-all[i-1][0]-all[i-1][1])<.030*w))return f;
+ if(all.length===f.rows.length&&all.every(([y,z],i)=>z-y<=f.rows[i][1]-f.rows[i][0]+.003*w))return f;
+ return {...f,rows:all,refined:true}
+}
+function bounds2912(f,i){
+ const {w,b,bottom,L,grid,rows}=f,edge=(j,t)=>grid?.[j]!=null?(grid[j]-L)/w:t;
+ const [y,z]=rows[i],before=rows[i-1],next=rows[i+1];
+ const first=Math.max(b+.0016*w,y-.005*w,before?(before[1]+y)/2:0);
+ const last=Math.min(bottom-.001*w,y+.094*w,next?next[0]-.005*w:Infinity);
+ const mid=edge(2,.262),end=edge(3,.485),start=edge(1,.039);
+ const guess=2*mid-end;
+ return {first,last,start:Math.abs(guess-start)>.023&&Math.abs(guess-start)<.066?guess:start,mid,end}
+}
+// Suppress long, dark rules and empty margins before upscaling small type.
+// Require ink on several successive scan lines. A blank cell stays blank.
+function descCell2912(f,i){
+ const {w,crop}=f,{mid,end,first,last}=bounds2912(f,i);
+ if(last-first<3||end-mid<.09)return;
+ const c=crop(mid+.0025,first,end-.004,last,3,3,true);
+ const {width:W,height:H,data:d}=c;
+ let y0=H,y1=-1,ink=0,count=0;
+ for(let y=0;y<H;y++){
+  let n=0;
+  for(let x=0;x<W;x++)if(d[y*W+x]<171)n++;
+  if(n>W*.55||(n>W*.25&&(y<.12*H||y>H*.88))){d.fill(255,y*W,(y+1)*W);continue}
+  if(n<Math.max(2,w*.002))continue;
+  ink+=n;count++;y0=Math.min(y0,y);y1=y
+ }
+ if(count<Math.max(3,w*.004)||ink<Math.max(10,w*w*.000036))return;
+ let x0=W,x1=-1;
+ for(let x=0;x<W;x++){
+  let n=0;
+  for(let y=y0;y<=y1;y++)if(d[y*W+x]<160)n++;
+  if(n>=Math.max(2,w*.002)){x0=Math.min(x0,x);x1=x}
+ }
+ if(x1-x0<.006*w)return;
+ const pad=Math.max(2,Math.round(w*.003));
+ return sub295(c,Math.max(0,x0-pad),Math.max(0,y0-pad),Math.min(W,x1+pad+1),Math.min(H,y1+pad+1))
+}
+// Mend one-pixel gaps across many strokes in a row/column. Never join
+// widely separated fragments or infer a digit from a product name.
+function mend2912(c){
+ const {width:W,height:H}=c,d=c.data.slice();
+ let changes=0;
+ for(const [n,m,a,b] of [[W,H,1,W],[H,W,W,1]]){
+  for(let j=1;j<n-1;j++){
+   let dark=0,gaps=0;
+   for(let k=0;k<m;k++){
+    const p=j*a+k*b,t=Math.max(d[p-a],d[p+a]);
+    if(t>195)continue;
+    dark++;
+    if(d[p]-t>50)gaps++
+   }
+   if(gaps<Math.max(2,m*.025)||gaps<dark*.43)continue;
+   for(let k=0;k<m;k++){
+    const p=j*a+k*b,t=(d[p-a]+d[p+a])/2;
+    if(d[p]>t+25){d[p]=Math.round(t);changes++}
+   }
+  }
+ }
+ return changes>Math.max(5,W*H*.005)?{...c,data:d}:null
+}
+async function dotQty2912(f,i,read){
+ const {w,crop,grid,L,rows}=f;
+ const {first,last,end}=bounds2912(f,i);
+ const right=grid?.[4]!=null?(grid[4]-L)/w:.548;
+ if(right-end<.037||right-end>.085)return;
+ const raw=crop(end+.0115,first,right-.013,Math.min(last,rows[i][1]+.005*w),3,3,true);
+ const c=mend2912(raw);
+ if(!c)return;
+ const check=async(scale,r)=>{
+  const k=Math.min(6,scale/w);
+  return read(smooth29(zoom29(c,k,k,false),r),'7','0123456789')
+ };
+ const a=await check(2200,1.2);
+ if(!/^[1-9]\d{0,8}$/.test(a.value)||a.confidence<80)return;
+ const b=await check(2600,.85);
+ if(a.value===b.value&&b.confidence>=80)return a
+}
+
+async function description2912(f,i,read){
+ const c=descCell2912(f,i);
+ if(!c)return {desc:'',descCheck:false};
+ const fixed=f.w>1100&&mend2912(c);
+ const opts=[],mode=c.height>f.w*.031?'6':'7';
+ for(const [target,blur] of [[2600,.85],[3200,1.1],[1950,.4]]){
+  const s=Math.max(.8,Math.min(6,target/f.w));
+  const hit=await read(smooth29(zoom29(fixed||c,s,s,false),blur),mode,'');
+  const value=cleanText295(hit.value).toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9)]+$/g,'');
+  if(hit.confidence>=35&&value&&value.length<=110&&/[A-Z0-9]/.test(value))opts.push({value,confidence:hit.confidence});
+  if(opts.length>1&&opts[0].value===opts[1].value)break
+ }
+ const best=opts.sort((a,b)=>b.confidence-a.confidence).find(o=>opts.filter(v=>v.value===o.value).length>=2);
+ return {desc:best?.value||'',descCheck:!best||best.confidence<75||opts.some(v=>v.value!==best.value)}
+}
+async function print2912(f,i,name,read){
+ if(name.oilCheck||oilLabel2911(name.value)||liter295.test(name.value))return name;
+ const noisy=/[!?{}|~]/.test(name.value);
+ if(!noisy&&name.confidence>=84&&!f.refined)return name;
+ const {first,last,start,mid}=bounds2912(f,i);
+ if(mid-start<.10||last-first<4)return name;
+ const c=f.crop(start+.0025,first,mid-.004,last,3,3,true);
+ const mode=c.height>f.w*.031?'6':'7';
+ const options=[];
+ const fixed=f.w>1100&&mend2912(c);
+ if(fixed&&mode==='7'&&!/[0-9.,/+%-]/.test(name.value)){
+  const letters=async(width,blur)=>{
+   const k=width/f.w;
+   return read(smooth29(zoom29(fixed,k,k,false),blur),'7','ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ')
+  };
+  const a=await letters(1450,.7),b=await letters(2200,1.2);
+  if(a.value===b.value&&Math.max(a.confidence,b.confidence)>=60&&Math.min(a.confidence,b.confidence)>=42&&
+     /^[A-Z][A-Z ]{3,}$/.test(a.value)&&a.value.length>=.78*name.value.length){
+   return {...name,value:a.value,confidence:Math.min(a.confidence,b.confidence),review:true}
+  }
+ }
+ // Uppercase product captions sometimes turn vertical stems into punctuation.
+ const clean=t=>cleanText295(t).toUpperCase().replace(/\bMIN[!?](?=\s)/g,'MINI');
+ for(const [target,blur] of [[1900,0],[2600,.85],[3200,1.1]]){
+  const s=Math.max(.75,Math.min(6,target/f.w)),z=zoom29(c,s,s,false);
+  const hit=await read(blur?smooth29(z,blur):z,mode,'');
+  const text=clean(hit.value);
+  if(hit.confidence>=60&&text.length>=Math.max(3,name.value.length*.72)&&!/^\d+\s+[A-Z]/.test(text)&&!/[!?{}|~]/.test(text))options.push({text,confidence:hit.confidence});
+  if(options.length===2&&options[0].text===options[1].text)break
+ }
+ const win=options.sort((a,b)=>b.confidence-a.confidence).find(o=>options.filter(v=>v.text===o.text).length>=2);
+ if(!win||win.text===name.value||(!noisy&&name.confidence>win.confidence))return name;
+ const changed=win.text.replace(/\D/g,'')!==name.value.replace(/\D/g,'');
+ if(changed&&name.value)return {...name,ambiguous:true,review:true};
+ return {...name,value:win.text,confidence:win.confidence,review:!!name.review||win.confidence<75||noisy}
+}
+
 function reader295(worker){
  return async(z,mode,mask='0123456789')=>{
   const c=document.createElement('canvas');c.width=z.width;c.height=z.height;
@@ -3798,6 +3949,10 @@ async function recognize29(worker,image,progress,f=form29(image)){
    const plain=await read(zoom29(c,Math.max(3,s),Math.max(3,s),false),'7','');
    if(plain.confidence>=72&&/^[1-9]\d{0,8}$/.test(plain.value)&&(!q.value||q.confidence<35||plain.value===q.value))q=plain
   }
+  if(!q.value||q.confidence<55){
+   const dot=await dotQty2912(f,rows.length,read);
+   if(dot&&(!q.value||q.value===dot.value))q=dot
+  }
   let corroborated=false;
   if(q.confidence<55&&q.value){
    const cross=await read(zoom29(c,2,2,true),'7');
@@ -3831,7 +3986,9 @@ async function recognize29(worker,image,progress,f=form29(image)){
    }
   }
   name=await oilRead2911(f,idx,name,read);
-  rows.push({oilCheck:name.oilCheck,name:name.value.slice(0,160),qty:(q.confidence>=55||corroborated)&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:'',uncertain:name.confidence<80||q.confidence<70||name.ambiguous,checkSize:!!name.ambiguous,review:!!name.review})
+  name=await print2912(f,idx,name,read);
+  const variant=await description2912(f,idx,read);
+  rows.push({...variant,oilCheck:name.oilCheck,name:name.value.slice(0,160),qty:(q.confidence>=55||corroborated)&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:'',uncertain:name.confidence<80||q.confidence<70||name.ambiguous,checkSize:!!name.ambiguous,review:!!name.review})
  }
  const more=await verifyQty2910(f,rows,read);
  return {more,disputed:!!(suggestion&&footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)&&suggestion!==footer.value),footer:footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)?footer.value:'',suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
@@ -3921,7 +4078,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.11 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.12 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
@@ -4017,7 +4174,8 @@ function clips294(f,p){
   const top=Math.max(b+.001*w,y-.006*w),end=Math.min(bottom,y+.094*w,rows[i+1]?.[0]||bottom);
   if(p.rows[i])snippets294.set(p.rows[i],[
    clip(edge(1,.039)+divider295(crop(edge(1,.039),top,edge(2,.262),end,0,2))/w,top,edge(2,.262),end+(i===rows.length-1?.003*w:0)),
-   clip(edge(3,.485),top,edge(4,.548),Math.min(end,t+.006*w))
+   clip(edge(3,.485),top,edge(4,.548),Math.min(end,t+.006*w)),
+   (p.rows[i].desc||p.rows[i].descCheck)?clip(edge(2,.262)+.002,top,edge(3,.485)-.002,Math.min(end,rows[i+1]?.[0]-.004*w||end)):''
   ])
  })
 }
@@ -4076,7 +4234,7 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
       await ensureReader();
       if(session!==epoch)return;
       progress('Mencocokkan nomor faktur…');
-      return deadline292(recognize29(worker,null,progress,f),Math.max(55000,f.rows.length*9000))
+      return deadline292(recognize29(worker,null,progress,f),Math.max(60000,f.rows.length*11500))
      };
      let result,source=form,sourceImage=c;
      if(form?.rows.length&&form.a+form.w*.36<c.height)result=await read(form);
@@ -4088,10 +4246,10 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
        let candidate=points||!aligned293?c:canvas29(img,start),straightened=false;
        const pixels=stretch2910(candidate.getContext('2d',{willReadFrequently:true}).getImageData(0,0,candidate.width,candidate.height));
        const taps=points?.map(t=>({x:t.x*candidate.width,y:t.y*candidate.height}));
-       let found=partial293(pixels,taps);
+       let found=rows2912(partial293(pixels,taps));
        if(!found?.rows.length){
         const lifted=paper2910(pixels);
-        const next=partial293(lifted,taps);
+        const next=rows2912(partial293(lifted,taps));
         if(next?.rows.length){
          // On a narrow single digit the high contrast pass may recover
          // row positions but ruin letters. Keep the original pixels if both
@@ -4104,7 +4262,7 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
        const rawForm=found;
        if(!points&&found&&Math.abs(found.slope)>.024){
         const corrected=straight294(candidate,found.slope);
-        const adjusted=partial293(stretch2910(corrected.getContext('2d',{willReadFrequently:true}).getImageData(0,0,corrected.width,corrected.height)));
+        const adjusted=rows2912(partial293(stretch2910(corrected.getContext('2d',{willReadFrequently:true}).getImageData(0,0,corrected.width,corrected.height))));
         if(adjusted?.rows.length&&adjusted.rows.length>=found.rows.length&&Math.abs(adjusted.slope)<.024){
          candidate=corrected;found=adjusted;straightened=true
         }
@@ -4173,8 +4331,9 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
      }
      if(original&&(p.rows.filter(r=>r.name||r.qty||r.id).length>result.rows.length||
         p.rows.filter(r=>r.qty).length>result.rows.filter(r=>r.qty).length||
+        p.rows.some((r,i)=>r.desc?.trim()&&alias29(r.desc)!==alias29(result.rows[i]?.desc||''))||
         (p.no&&canonical29(p.no)!==canonical29(result.no||result.suggestion||'')))){
-      p.message='Bacaan baru kurang lengkap atau nomor berbeda. Isian sebelumnya dipertahankan. Periksa dengan foto.';
+      p.message='Bacaan baru kurang lengkap, nomor atau deskripsi berbeda. Isian sebelumnya dipertahankan. Periksa dengan foto.';
       continue
      }
      p.suggestion=result.suggestion;
@@ -4182,12 +4341,13 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
      p.message+=' Cek halaman dan semua baris barang.';
      if(!result.rows.length)p.message+=' Tabel belum terbaca. Pilih Tandai tabel untuk mengambil baris barang.';
      else if(result.rows.some(r=>!r.qty))p.message+=' Lengkapi Qty yang kosong.';
+     if(result.rows.some(r=>r.descCheck))p.message+=' Cek deskripsi atau warna yang kurang jelas.';
      if(result.more)p.message+=' Kolom Qty mungkin berisi '+result.more+' baris. Periksa baris yang terlewat.';
      p.no=result.no||result.suggestion||'';p.page=result.page||(original?p.page:'');p.total=result.total||(original?p.total:'');
      p.rows=result.rows.length?result.rows.map(r=>{
-      const item=row29(r.name,r.qty);
-      if(r.checkSize||r.review){item.id='';item.remember=false;item.auto297=false}
-      return {...item,oilCheck:r.oilCheck,uncertain:r.uncertain,checkSize:r.checkSize,qtyConflict:r.qtyConflict}
+      const item=row29(r.name,r.qty,r.desc||'');
+      if(r.checkSize||r.review||r.descCheck){item.id='';item.remember=false;item.auto297=false}
+      return {...item,desc:r.desc,descCheck:r.descCheck,oilCheck:r.oilCheck,uncertain:r.uncertain,checkSize:r.checkSize,qtyConflict:r.qtyConflict}
      }):[row29()];
      try{clips294(source,p)}catch{snippets294.delete(p)}
     }catch(e){
@@ -4259,7 +4419,7 @@ function save296(s=ui.scan29){
  if(label){label.textContent=status296(s);label.style.color=s.unsaved?'var(--amber)':''}
 }
 for(const type of ['input','change'])document.addEventListener(type,e=>{
- if(e.target.matches?.('[data-num29],[data-name29],[data-units29],[data-lid29],[data-save29],[data-bin29]'))save296()
+ if(e.target.matches?.('[data-num29],[data-name29],[data-desc29],[data-units29],[data-lid29],[data-save29],[data-bin29]'))save296()
 });
 function restore296(){
  let data,raw,legacy;
@@ -4411,11 +4571,17 @@ function clear297(s){
 }
 // Exact normalized aliases only. Retain numeric sizes, model codes and colors.
 const normalized297=name=>compactUnit295(alias29(name).replace(/(\d),(\d)/g,'$1.$2').replace(/(\d)\s*(?:×|x)\s*(?=\d)/g,'$1x'));
+// Keep legacy plain-name aliases for blank descriptions only. Variant
+// aliases require both fields, including qualifiers like MUDA or TUA.
+function variantKey2912(name,desc=''){
+ return !name.trim()?'':desc.trim()?name.trim()+' ␟ '+desc.trim():name
+}
+const mappedKey2912=r=>variantKey2912(r.name,r.desc);
 function learn297(pages){
  const map=aliases29(),changes=new Map();
  for(const p of pages)for(const r of p.rows){
-  if(!r.name.trim()||(!r.remember&&r.checkSize))continue;
-  const k=normalized297(r.name),id=r.remember?r.id:'';
+  if(!r.name.trim()||r.descCheck||(!r.remember&&r.checkSize))continue;
+  const k=normalized297(mappedKey2912(r)),id=r.remember?r.id:'';
   changes.set(k,changes.has(k)&&changes.get(k)!==id?'':id)
  }
  for(const k of [...map.keys()])if(changes.has(normalized297(k)))map.delete(k);
@@ -4424,19 +4590,26 @@ function learn297(pages){
 }
 function match297(name,known){
  if(!name.trim())return '';
- const k=normalized297(name),choices=new Set();
- for(const p of ui.scan29?.pages||[])if(p.checked)for(const r of p.rows){
-  if(normalized297(r.name)===k)choices.add(r.remember?r.id:'')
+ const k=normalized297(name),choices=new Set(),saved=known||aliases29();
+ // If this item is known to have descriptions, a blank scan can no
+ // longer safely use a remembered name-only SKU.
+ const plain=!k.includes(' ␟ ');
+ if(plain)for(const other of saved.keys()){
+  if(typeof other==='string'&&other.includes(' ␟ ')&&normalized297(other).startsWith(k+' ␟ '))return ''
  }
- if(!choices.size)for(const [other,id] of (known||aliases29()))if(typeof other==='string'&&normalized297(other)===k)choices.add(id);
+ for(const p of ui.scan29?.pages||[])if(p.checked)for(const r of p.rows){
+  if(plain&&r.desc?.trim()&&normalized297(r.name)===k)return '';
+  if(!r.descCheck&&normalized297(mappedKey2912(r))===k)choices.add(r.remember?r.id:'')
+ }
+ if(!choices.size)for(const [other,id] of saved)if(typeof other==='string'&&normalized297(other)===k)choices.add(id);
  const [id]=choices;
  return choices.size===1&&vs.some(v=>v.id===id)?id:''
 }
 function rematch297(s){
  const known=aliases29();
  for(const p of s.pages)if(!p.checked)for(const r of p.rows){
-  if(r.checkSize||!r.remember||(!r.auto297&&r.id))continue;
-  const id=match297(r.name,known);
+  if(r.checkSize||r.descCheck||!r.remember||(!r.auto297&&r.id))continue;
+  const id=match297(mappedKey2912(r),known);
   if(id!==r.id){r.id=id;r.cap=''}
   r.auto297=!!id
  }
@@ -4641,9 +4814,9 @@ function aliases29(){
 }
 const alias29=s=>s.trim().toLowerCase().replace(/\s+/g,' ');
 const compactUnit295=key=>key.replace(/(\d) (liter|litre|ml|gram|kg|mm|cm)\b/g,'$1$2');
-function row29(name='',qty=''){
- const id=match297(name);
- return {name,qty,id,auto297:!!id,cap:'',remember:true}
+function row29(name='',qty='',desc=''){
+ const id=match297(variantKey2912(name,desc));
+ return {name,qty,desc,id,auto297:!!id,cap:'',remember:true}
 }
 const page29=()=>({no:'',page:'',total:'',rows:[row29()],checked:false});
 function validatePage29(p){
@@ -4769,13 +4942,18 @@ function scanHome29(){
 }
 const skuText29=v=>join(v.name,info28(v).label,v.sku);
 function pick29(p,r){
- sheet('Cocokkan SKU',`<button class="text" id="back29">‹ Kembali</button><b class="note29">${esc(r.name)||'Pilih produk dan varian'}</b>${search('Cari produk, varian atau SKU','','look29')}<div id="suggest29"></div>`);
+ sheet('Cocokkan SKU',`<button class="text" id="back29">‹ Kembali</button><b class="note29">${join(r.name,r.desc||'')||'Pilih produk dan varian'}</b>${search('Cari produk, varian atau SKU','','look29')}<div id="suggest29"></div>`);
  $('#back29').onclick=()=>edit29(p,r);
  const refresh=()=>{
   const q=$('#look29').value,words=fold27(r.name).split(' ').filter(w=>w.length>1);
+  const description=fold27(r.desc);
   let list=q?search27(q):vs.slice();
   if(!q&&words.length){
-   const score=v=>words.reduce((n,w)=>n+(fold27(v.name).includes(w)?4:fold27(v.label).includes(w)?2:0),0);
+   const score=v=>{
+    const base=words.reduce((n,w)=>n+(fold27(v.name).includes(w)?4:fold27(v.label).includes(w)?2:0),0);
+    const label=fold27(info28(v).label);
+    return base+(base&&description?(label===description?3.5:(' '+label+' ').includes(' '+description+' ')?3:0):0)
+   };
    list=list.map(v=>[v,score(v)]).sort((a,b)=>b[1]-a[1]).map(t=>t[0])
   }
   $('#suggest29').innerHTML=list.slice(0,40).map((v,i)=>`<button class="row item" data-choice29="${i}"><span class="grow"><b>${esc(v.name)}</b><small>${join(info28(v).label,v.sku)}</small></span><b>${N(v.stock)}</b></button>`).join('')||empty('SKU belum ditemukan. Tambahkan di Produk dulu.');
@@ -4838,17 +5016,22 @@ function edit29(p,focus){
    <div class="row"><b>Barang ${i+1}</b><button class="icon" data-rm29="${i}" aria-label="Hapus barang ${i+1}">${ico('close')}</button></div>
    ${r.qtyConflict?'<small class="warn297" data-conflict2910>Dua bacaan Qty berbeda. Isi jumlah sesuai foto.</small>':''}
    ${r.oilCheck?'<small style="color:var(--amber)">Cek tipe oli, kode SAE, spesifikasi dan volume pada foto sebelum pilih SKU.</small>':r.checkSize?'<small style="color:var(--amber)">Cek angka ukuran di foto sebelum memilih SKU.</small>':r.uncertain?'<small style="color:var(--amber)">Bacaan kurang jelas. Cocokkan nama dan Qty.</small>':''}
-   ${snippets294.get(r)?`<div style="display:grid;grid-template-columns:1fr 23%;gap:8px;align-items:start;margin:6px 0">${snippets294.get(r).map((src,j)=>src?`<img alt="${j?'Qty':'Nama barang'} pada foto" style="display:block;width:100%;border-radius:6px" src="${esc(src)}">`:'').join('')}</div>`:''}
+   ${snippets294.get(r)?`<div style="display:grid;grid-template-columns:1fr 23%;gap:8px;align-items:start;margin:6px 0">${snippets294.get(r).slice(0,2).map((src,j)=>src?`<img alt="${j?'Qty':'Nama barang'} pada foto" style="display:block;width:100%;border-radius:6px" src="${esc(src)}">`:'').join('')}</div>`:''}
    <label>Nama di faktur<textarea rows="2" maxlength="160" placeholder="Opsional jika pilih SKU langsung" data-name29="${i}">${esc(r.name)}</textarea></label>
+   <label>Deskripsi / warna
+    ${snippets294.get(r)?.[2]?`<img src="${esc(snippets294.get(r)[2])}" alt="Deskripsi pada foto" style="display:block;width:78%;max-width:310px;border-radius:6px;margin:6px 0">`:''}
+    <input data-desc29="${i}" maxlength="110" autocomplete="off" placeholder="Kosong jika tidak ada" value="${esc(r.desc||'')}">
+   </label>
+   ${r.descCheck?'<small class="warn297" data-descwarn>Periksa kolom Deskripsi di foto. Isi warna jika ada dan pilih SKU secara manual.</small>':''}
    <button class="match29" data-match29="${i}"><span>${v?skuText29(v):'Pilih SKU gudang'}</span>${ico('right')}</button>
    ${v&&r.auto297?'<small class="match297">SKU otomatis · Cek lagi ukuran dan warna</small>':''}
    ${v?.part281?`<small>Komponen · ${esc(v.part281)}</small>`:body?`<label>Tutup ${desc28(body)}<select data-lid29="${i}"><option value="">Pilih tutup</option>${body==='cup'?'<option value="none" '+(r.cap==='none'?'selected':'')+'>Tanpa tutup</option>':''}${lids28(body).map(c=>`<option value="${c.id}" ${c.id===r.cap?'selected':''}>${join(info28(c).label,N(c.stock)+' pcs')}</option>`).join('')}</select></label>`:''}
-   <div class="row"><label class="check29"><input type="checkbox" data-save29="${i}" ${r.remember?'checked':''}>Ingat nama & SKU di HP ini</label>
+   <div class="row"><label class="check29"><input type="checkbox" data-save29="${i}" ${r.remember?'checked':''}>Ingat nama, warna & SKU</label>
    <label class="qty29">Qty (pcs)<input inputmode="numeric" maxlength="9" data-units29="${i}" value="${esc(r.qty)}"></label></div>
   </section>`
  }).join('')}
  <button id="add29" class="soft wide">${ico('plus')} Tambah baris</button>
- <label class="check29"><input id="confirm29" type="checkbox" ${p.checked?'checked':''}>Nomor, halaman, semua barang, varian dan jumlah pcs sudah sesuai faktur.</label>
+ <label class="check29"><input id="confirm29" type="checkbox" ${p.checked?'checked':''}>Nomor, halaman, barang, deskripsi, varian dan jumlah pcs sudah sesuai faktur.</label>
  <button id="keep29" class="primary wide">${ico('check')} Simpan ke antrean</button>`);
  check297(state,[p]);
   if($('#use293'))$('#use293').onclick=()=>{p.no=p.suggestion;p.suggestion='';p.checked=false;p.message='Cek nomor, halaman, dan semua barang dengan faktur.';edit29(p)};
@@ -4883,9 +5066,22 @@ function edit29(p,focus){
     edit29(p,r);const input=field('name');input.focus();input.setSelectionRange(pos,pos);
    }else r.name=value
   };
-  field('name').onchange=()=>{
-   if(!r.id&&r.remember&&!r.checkSize&&document.body.contains(field('name'))){
-    const id=match297(r.name);
+  field('desc').oninput=e=>{
+   dirty();
+   const value=e.target.value,changed=alias29(value)!==alias29(r.desc||'');
+   r.desc=value;
+   if(!changed)return;
+   r.descCheck=false;
+   e.target.closest('section')?.querySelector('[data-descwarn]')?.remove();
+   if(r.id){
+    const pos=e.target.selectionStart;
+    r.id='';r.auto297=false;r.cap='';
+    edit29(p,r);const input=field('desc');input.focus();input.setSelectionRange(pos,pos)
+   }
+  };
+  field('desc').onchange=field('name').onchange=()=>{
+   if(!r.id&&r.remember&&!r.checkSize&&!r.descCheck&&document.body.contains(field('name'))){
+    const id=match297(mappedKey2912(r));
     if(id){r.id=id;r.auto297=true;edit29(p,r)}
    }
   };
