@@ -769,3 +769,25 @@ dialog{overflow-y:auto;overflow-x:hidden}
  #body:has(#frame299) .text{min-height:32px}
  #body:has(#frame299) .note29{margin:0;font-size:12px}
 }
+
+/* 2.9.16 */
+.meter16{height:6px;overflow:hidden;border-radius:12px;background:var(--line);margin:8px 0 5px;display:block}
+.meter16 i{display:block;height:100%;background:var(--brand);border-radius:inherit}
+.hero28 .meter16{background:#ffffff40;margin:12px 0 7px}
+.hero28 .meter16 i{background:white}
+#queue16 .hero28 h2{color:white;margin:4px 0}
+#queue16 .tabs{margin:16px 0 10px}
+#queue16 .tabs button{padding:7px 2px;white-space:normal;line-height:1.25;font-size:13px}
+#body #rows16 .item{padding:14px 12px;gap:8px}
+#body #rows16 .item .end{font-size:14px}
+#pick16{max-height:36vh;overflow:auto;overscroll-behavior:contain}
+#pick16 .choose16{display:flex;align-items:center;gap:12px;padding:11px 14px;margin:0;border-bottom:1px solid var(--line);cursor:pointer}
+#pick16 input{width:20px;height:20px;accent-color:#2563eb;margin:0}
+#save16{margin-bottom:18px}
+#queue16 .hero28,#queue16 .hero28 small{color:white}
+#count16 input{font-size:19px}
+.progress16{grid-column:1/-1}
+#queue16 .text,#toggle16{font-size:13px}
+#pick16 .choose16 input{margin-right:4px}
+#queue16 .item>svg{width:16px}
+@media(max-width:360px){#queue16 .tabs button{font-size:12px}}
