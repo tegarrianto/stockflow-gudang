@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.10</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.11</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -3620,6 +3620,124 @@ async function independent2910(canvas,worker,form){
  return again===(whole||center)?again:''
 }
 
+// The whitespace before the item table varies with the invoice header.
+// Locate ink for the label and the value separately, then read them together.
+function headerBands2911(f){
+ const {a,w,crop}=f,top=Math.round(a-.244*w),end=Math.round(a-.099*w);
+ const block=crop(.384,top,.606,end,4,3,true);
+ const W=block.width,d=block.data,bands=[];
+ for(let y=0;y<block.height;y++){
+  let left=0,right=0;
+  for(let x=0;x<W;x++)if(d[y*W+x]<186){
+   if(x<W*.46)left++;
+   if(x>W*.55)right++
+  }
+  if(left<Math.max(2,w*.0025)||right<Math.max(2,w*.002))continue;
+  const prev=bands[bands.length-1];
+  if(prev&&y-prev[1]<=Math.max(2,w*.004))prev[1]=y;else bands.push([y,y])
+ }
+ return bands.filter(([s,t])=>t-s>=w*.004&&t-s<=.024*w)
+  .map(([s,t])=>top+(s+t)/2).filter(y=>y<=a-.115*w).slice(0,4)
+}
+async function findNumber2911(f,read){
+ const {a,w,crop}=f;
+ const centers=headerBands2911(f);
+ for(const target of [.196,.143]){
+  if(!centers.some(y=>Math.abs(y-(a-target*w))<.006*w))centers.push(a-target*w)
+ }
+ const scale=Math.max(1.5,Math.min(6,Math.round(3000/w)));
+ for(const y of centers){
+  if(y<.015*w)continue;
+  const row=crop(.379,y-.015*w,.607,y+.015*w,3,3,true);
+  const hit=await read(zoom29(row,scale,scale,false),'7','');
+  const id=/^No[.,]?\s*Faktur\s*[:.=]?\s*([0-9]{4,15})$/i.exec(hit.value)?.[1];
+  if(!id||hit.confidence<55)continue;
+  const field=crop(.505,y-.014*w,.603,y+.014*w,6,4,true);
+  const digits=await read(zoom29(field,Math.max(1.3,scale*.8),undefined,false),'7','0123456789');
+  // Re-encoded previews can blur the thin strokes. Only retry weak
+  // digits, and require the new digits to match the full labelled row.
+  let match=digits.value===id&&digits.confidence>=65;
+  if(!match&&digits.confidence<65){
+   const soft=crop(.515,y-.015*w,.602,y+.015*w,1,2,true);
+   const second=await read(zoom29(soft,scale,scale,false),'7','0123456789');
+   match=second.confidence>=75&&second.value===id
+  }
+  if(match){
+   f.numberY=y;
+   return id
+  }
+ }
+ return ''
+}
+// Repair common lookalikes only in an oil label. Never derive the grade
+// from the brand, product family, quantity or catalogue.
+const oilLabel2911=t=>/\bOL[I!1L](?=\s|$)|\bPIKOL[I!1L](?=\s|$)/i.test(t);
+function oilText2911(input){
+ const t=cleanText295(input).toUpperCase();
+ if(!oilLabel2911(t))return '';
+ let name=t.replace(/\b(OL|PIKOL)[!1L](?=\s|$)/g,'$1I')
+  .replace(/\b(\d{1,2})\s*(VV|W)\s*[-/]?\s*(\d{2})\b/g,'$1W$3');
+ if(/\b\d{1,2}W\d{2}\b/.test(name)){
+  name=name.replace(/\b(S[A-Z])\s*(?:[I|1/]|\/I)\s*(C[A-Z])\b/g,'$1/$2')
+ }
+ return name
+}
+function oilKey2911(t){
+ const grade=t.match(/\b\d{1,2}W\d{2}\b/g),size=t.match(/\b\d+(?:[.,]\d+)?\s*(?:ML|LITER|LITRE|L)\b/g);
+ if(grade?.length!==1||size?.length!==1||!/^(0|5|10|15|20|25)W(12|16|20|30|40|50|60)$/.test(grade[0]))return '';
+ return grade[0]+' '+size[0]
+}
+function softCell2911(f,i,cut,gain){
+ const {a,b,crop,w,grid,L,bottom,rows}=f;
+ const edge=(j,x)=>grid?.[j]!=null?(grid[j]-L)/w:x;
+ const start=Math.max(b+.0025*w,rows[i][0]-.005*w);
+ // Leave a little space below descenders on curved pages. Never cross
+ // into the next product. Keep distance from the numbered gutter.
+ const end=Math.min(bottom+.0028*w,rows[i][0]+.095*w,(rows[i+1]?.[0]??Infinity)-.002*w);
+ const left=edge(1,.039),right=edge(2,.262);
+ const pad=divider295(crop(left,start,right,end,0,2))/w;
+ const c=crop(left+pad+.0027,start,right-.005,end,cut,gain,true);
+ const stop=c.width-Math.round(.018*w);
+ // Remove the rising edge of the table rule only where the name
+ // actually ends before this margin.
+ if(stop<3)return c;
+ for(let j=1;j<c.height-2;j++){
+  let ink=0;
+  for(let x=stop;x<c.width;x++)if(c.data[j*c.width+x]<178)ink++;
+  if(ink>=2)return c
+ }
+ return sub295(c,0,0,stop,c.height)
+}
+async function oilRead2911(f,i,base,read){
+ if(!oilLabel2911(base.value))return base;
+ const votes=[],add=(value,confidence)=>{
+  const text=oilText2911(value),key=oilKey2911(text);
+  if(key&&confidence>=40)votes.push({text,key,confidence})
+ };
+ add(base.value,base.confidence);
+ const looksGraded=/\d\s*(?:W|VV)|[{}!]|\b(?:SAE|LITER|ML)\b/i.test(base.value);
+ if(!looksGraded)return base;
+ for(const [cut,gain,width] of [[1,2,1550],[1,2,2100],[5,4,1700],[5,4,1430]]){
+  const k=Math.max(.65,Math.min(6,width/f.w));
+  const c=softCell2911(f,i,cut,gain);
+  const out=await read(zoom29(c,k,k,false),'6','');
+  add(out.value,out.confidence);
+  if(votes.length>=2&&votes.every(v=>v.text===votes[0].text))break
+ }
+ const distinct=new Set(votes.map(v=>v.key));
+ const ranked=votes.map(v=>({...v,n:votes.filter(t=>t.text===v.text).length}))
+  .sort((a,b)=>b.n-a.n||b.confidence-a.confidence);
+ const chosen=ranked[0];
+ if(distinct.size>1||!chosen||votes.length<2){
+  const fallback=oilText2911(base.value)||base.value;
+  const unresolved=distinct.size>1||/\dW\d/.test(fallback)&&!oilKey2911(fallback);
+  return {...base,value:unresolved?fallback.replace(/\S*\dW\d\S*/g,'[cek SAE]'):fallback,review:true,ambiguous:true,oilCheck:true}
+ }
+ const agreed=chosen.n>=2;
+ const changed=chosen.text!==base.value||base.ambiguous||!agreed;
+ return {value:chosen.text,confidence:chosen.confidence,review:changed||base.review,ambiguous:!agreed,oilCheck:changed}
+}
+
 function reader295(worker){
  return async(z,mode,mask='0123456789')=>{
   const c=document.createElement('canvas');c.width=z.width;c.height=z.height;
@@ -3658,6 +3776,7 @@ async function recognize29(worker,image,progress,f=form29(image)){
  const matched=header.confidence>=45&&footer.confidence>=35&&/^\d{4,15}$/.test(top)&&top===footer.value;
 
  if(!matched)suggestion=await header294(f,read,header,footer);
+ if(!matched&&!suggestion)suggestion=await findNumber2911(f,read);
  const page=fields[2][1]&&(await read(zoom29(fields[2][1],fields[2][1].scale,fields[2][1].scale,true),'7','0123456789/')).value.match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);
  const rows=[];
  for(let i=3;i<fields.length;i+=2){
@@ -3711,10 +3830,11 @@ async function recognize29(worker,image,progress,f=form29(image)){
     name={value:v,confidence:Math.min(79,retry.confidence),ambiguous:changed||name.ambiguous,review:true}
    }
   }
-  rows.push({name:name.value.slice(0,160),qty:(q.confidence>=55||corroborated)&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:'',uncertain:name.confidence<80||q.confidence<70||name.ambiguous,checkSize:!!name.ambiguous,review:!!name.review})
+  name=await oilRead2911(f,idx,name,read);
+  rows.push({oilCheck:name.oilCheck,name:name.value.slice(0,160),qty:(q.confidence>=55||corroborated)&&/^[1-9]\d{0,8}$/.test(q.value)?q.value:'',uncertain:name.confidence<80||q.confidence<70||name.ambiguous,checkSize:!!name.ambiguous,review:!!name.review})
  }
  const more=await verifyQty2910(f,rows,read);
- return {more,footer:footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)?footer.value:'',suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
+ return {more,disputed:!!(suggestion&&footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)&&suggestion!==footer.value),footer:footer.confidence>=35&&/^\d{4,15}$/.test(footer.value)?footer.value:'',suggestion,no:matched?top:'',conflict:!matched,page:page?.[1]||'',total:page?.[2]||'',rows}
 }
 // One same-origin package, no third-party requests or network transfer of images.
 const engineURL292=()=>new URL('sf-reader-292.js',document.baseURI).href;
@@ -3801,7 +3921,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.10 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.11 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
@@ -3890,12 +4010,13 @@ function clips294(f,p){
   ctx.putImageData(im,0,0);
   return canvas.toDataURL('image/png')
  }
- snippets294.set(p,clip(.355,a-.166*w,.628,a-.125*w));
+ const center=f.numberY??(a-.145*w);
+ snippets294.set(p,clip(.355,center-.020*w,.628,center+.020*w));
  const edge=(i,x)=>grid?.[i]!=null?(grid[i]-L)/w:x;
  rows.forEach(([y,t],i)=>{
   const top=Math.max(b+.001*w,y-.006*w),end=Math.min(bottom,y+.094*w,rows[i+1]?.[0]||bottom);
   if(p.rows[i])snippets294.set(p.rows[i],[
-   clip(edge(1,.039)+divider295(crop(edge(1,.039),top,edge(2,.262),end,0,2))/w,top,edge(2,.262),end),
+   clip(edge(1,.039)+divider295(crop(edge(1,.039),top,edge(2,.262),end,0,2))/w,top,edge(2,.262),end+(i===rows.length-1?.003*w:0)),
    clip(edge(3,.485),top,edge(4,.548),Math.min(end,t+.006*w))
   ])
  })
@@ -3971,7 +4092,14 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
        if(!found?.rows.length){
         const lifted=paper2910(pixels);
         const next=partial293(lifted,taps);
-        if(next?.rows.length)found=next
+        if(next?.rows.length){
+         // On a narrow single digit the high contrast pass may recover
+         // row positions but ruin letters. Keep the original pixels if both
+         // grids describe the same columns and baseline.
+         const same=found?.grid&&next.grid&&Math.abs(next.b-found.b)<found.w*.006&&
+          Math.abs(next.slope-found.slope)<.007&&found.grid.every((x,i)=>x!=null&&next.grid[i]!=null&&Math.abs(x-next.grid[i])<found.w*.008);
+         found=same?{...found,rows:next.rows}:next
+        }
        }
        const rawForm=found;
        if(!points&&found&&Math.abs(found.slope)>.024){
@@ -4059,7 +4187,7 @@ async function scan29(files,original=null,rotate=0,points=null,cam=null){
      p.rows=result.rows.length?result.rows.map(r=>{
       const item=row29(r.name,r.qty);
       if(r.checkSize||r.review){item.id='';item.remember=false;item.auto297=false}
-      return {...item,uncertain:r.uncertain,checkSize:r.checkSize,qtyConflict:r.qtyConflict}
+      return {...item,oilCheck:r.oilCheck,uncertain:r.uncertain,checkSize:r.checkSize,qtyConflict:r.qtyConflict}
      }):[row29()];
      try{clips294(source,p)}catch{snippets294.delete(p)}
     }catch(e){
@@ -4709,7 +4837,7 @@ function edit29(p,focus){
   return `<section class="card29" id="row29-${i}">
    <div class="row"><b>Barang ${i+1}</b><button class="icon" data-rm29="${i}" aria-label="Hapus barang ${i+1}">${ico('close')}</button></div>
    ${r.qtyConflict?'<small class="warn297" data-conflict2910>Dua bacaan Qty berbeda. Isi jumlah sesuai foto.</small>':''}
-   ${r.checkSize?'<small style="color:var(--amber)">Cek angka ukuran di foto sebelum memilih SKU.</small>':r.uncertain?'<small style="color:var(--amber)">Bacaan kurang jelas. Cocokkan nama dan Qty.</small>':''}
+   ${r.oilCheck?'<small style="color:var(--amber)">Cek tipe oli, kode SAE, spesifikasi dan volume pada foto sebelum pilih SKU.</small>':r.checkSize?'<small style="color:var(--amber)">Cek angka ukuran di foto sebelum memilih SKU.</small>':r.uncertain?'<small style="color:var(--amber)">Bacaan kurang jelas. Cocokkan nama dan Qty.</small>':''}
    ${snippets294.get(r)?`<div style="display:grid;grid-template-columns:1fr 23%;gap:8px;align-items:start;margin:6px 0">${snippets294.get(r).map((src,j)=>src?`<img alt="${j?'Qty':'Nama barang'} pada foto" style="display:block;width:100%;border-radius:6px" src="${esc(src)}">`:'').join('')}</div>`:''}
    <label>Nama di faktur<textarea rows="2" maxlength="160" placeholder="Opsional jika pilih SKU langsung" data-name29="${i}">${esc(r.name)}</textarea></label>
    <button class="match29" data-match29="${i}"><span>${v?skuText29(v):'Pilih SKU gudang'}</span>${ico('right')}</button>
