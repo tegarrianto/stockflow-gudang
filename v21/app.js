@@ -538,6 +538,7 @@ function detail(v){
  if(!v||v.archived_at||isBucket27(v))return toast('SKU tidak aktif. Perbarui katalog.');
  sheet('Detail stok',`<div class="who"><small>${esc(v.sku)}</small><h2>${esc(title(v))}</h2>${esc(v.label)}</div>
  <div class="row balance"><strong>${N(v.stock)} unit</strong><b class="${critical27(v)?'red':tone(v)}">${critical27(v)?'Stok kritis':status(v)}</b></div>
+ ${canReopen16(v)?menu('count','Tandai belum dihitung','data-reopen16="'+esc(v.id)+'"'):''}
  ${avail28(v,true)}${forecastHint27(v)}
  <div class="pair"><button class="soft" data-in="${v.id}">${ico('IN')} Masuk</button><button class="primary" data-out="${v.id}">${ico('OUT')} Keluar</button></div>
  <div class="actions24 shortcuts27"><button class="soft" data-star="${v.id}" aria-pressed="${stars27().has(v.id)}">${ico('star')} ${stars27().has(v.id)?'Difavoritkan':'Favorit'}</button><button class="soft" data-log="${v.id}">${ico('history')} Riwayat SKU</button></div>
@@ -846,6 +847,7 @@ function quick272(msg=''){
  <button type="button" data-step272="1" aria-label="Tambah satu">${ico('plus')}</button></div>
  <div class="chips272">${[5,10,12,50].map(x=>`<button type="button" data-step272="${x}">+${x}</button>`).join('')}</div>
  <details ${editing?'open':''}><summary>Kategori &amp; stok minimum</summary><div class="grid272">${field('category','Kategori','Opsional')}${field('min','Minimum','0','inputmode="numeric"')}</div></details>
+ ${leader()&&!editing?'<button class="soft wide" type="button" id="later272">Simpan tanpa stok</button>':''}
  <button class="primary wide" id="save272">${ico(editing?'check':'plus')} ${editing?'Simpan perubahan':'Tambah & lanjut'}</button>
  </form>
  ${editing?'<button class="text wide" id="cancel272">Batal edit</button>':`<button class="soft wide" data-open272="draft">Tinjau draf · ${N(d.rows.length)} varian ${ico('arrow')}</button>`}
@@ -853,8 +855,23 @@ function quick272(msg=''){
  ${leader()?menu('upload','Impor katalog tanpa stok','data-import')+menu('upload','Impor beserta stok awal','data-import272'):''}
  <small>Untuk varian baru. Nama produk dan lokasi dipertahankan saat lanjut. Hitung total satu varian sekali saja.</small>`,msg);
  const form=$('#quick272');
- const sync=()=>{d.form=Object.fromEntries(new FormData(form));store272()};
+ const later=$('#later272');
+ const hasQty=()=>!!(form.elements.qty.value.trim()||$('#packs272').value.trim());
+ const refreshLater=()=>{if(later)later.hidden=hasQty()};
+ const sync=()=>{d.form=Object.fromEntries(new FormData(form));store272();refreshLater()};
  form.oninput=sync;
+ if(later){
+  refreshLater();
+  later.onclick=()=>{
+   if(busy||hasQty()||d.edit>=0||!leader())return;
+   sync();
+   const snapshot=d.form;
+   try{
+    const row=quickLabel28(snapshot);
+    saveVariants([row],()=>{if(d.form===snapshot&&d.edit<0){d.form={};store272()}})
+   }catch(e){toast(e.message)}
+  }
+ }
  const pack=$('.pack272'),toggle=$('#togglePack272'),apply=$('#apply272');
  toggle.onclick=()=>{pack.hidden=!pack.hidden;toggle.setAttribute('aria-expanded',String(!pack.hidden));if(!pack.hidden)$('#packs272').focus()};
  const calc=()=>{
@@ -868,7 +885,7 @@ function quick272(msg=''){
  apply.onclick=()=>{
   const q=$('#f272qty'),n=calc();
   if(!n||!/^\d{0,9}$/.test(q.value)||n+(+q.value)>999999999)return toast('Cek jumlah unit.');
-  q.value=n+(+q.value);sync();$('#packs272').value='';pack.oninput();toggle.click();$('#warning').textContent=''
+  q.value=n+(+q.value);$('#packs272').value='';sync();pack.oninput();toggle.click();$('#warning').textContent=''
  };
  hook28(form);
  $('#reg272').onclick=()=>{$('#f272label').value='Reguler';sync();$('#f272qty').focus()};
@@ -1211,11 +1228,11 @@ function variantForm(id=''){
  <div id="combos"></div>
  <details class="prefs28"><summary>Lokasi dan stok minimum</summary>
  <div class="grid272"><label>Lokasi<input maxlength="80" name="loc" placeholder="A-01"></label><label>Minimum<input name="min" type="number" inputmode="numeric" required min="0" max="999999999" value="0"></label></div></details>
- <button class="primary wide" id="next281" disabled>Lanjut ke hitung</button>
- ${canSave?'<button type="button" class="soft wide" id="zero281" disabled>Simpan dengan stok 0</button>':''}
- <small>Gunakan hitung untuk memasukkan stok fisik ke draf.${canSave?' Pilih stok 0 hanya untuk varian yang benar-benar habis.':''}</small>
+ ${canSave?'<button type="button" class="primary wide" id="later281" disabled>Simpan tanpa stok</button>':''}
+ <button class="${canSave?'soft':'primary'} wide" id="next281" style="margin-top:8px" disabled>Lanjut ke hitung</button>
+ <small>${canSave?'Simpan tanpa stok untuk menandai varian sebagai Belum dihitung. ':''}Pilih Lanjut ke hitung kalau sudah tahu jumlah fisik. Isi 0 hanya jika barang benar-benar habis.</small>
  </form>`);
- const form=$('#variant'),pick=form.elements.prod,fields=$('#fields281'),box=$('#combos'),next=$('#next281'),zero=$('#zero281');
+ const form=$('#variant'),pick=form.elements.prod,fields=$('#fields281'),box=$('#combos'),next=$('#next281'),later=$('#later281');
  let p,attrs,excluded=new Set(),taken;
  function draw(){
   p=products.find(x=>x.id===pick.value);attrs=p?.attrs281||defaults281;
@@ -1248,7 +1265,7 @@ function variantForm(id=''){
  }
  function refresh(){
   const n=box.querySelectorAll('[name=combo]:checked:not(:disabled)').length;
-  next.disabled=!n;if(zero)zero.disabled=!n;
+  next.disabled=!n;if(later)later.disabled=!n;
   next.textContent=n?'Lanjut ke hitung · '+n:'Lanjut ke hitung'
  }
  function preview(){
@@ -1305,7 +1322,7 @@ function variantForm(id=''){
   }
   const f=new FormData(form),names=f.getAll('combo');if(!names.length)return toast('Pilih kombinasi dulu.');
   const rows=names.map(label=>({p,label,loc:clean272(f.get('loc')),min:+f.get('min')}));
-  if(z&&leader())return saveVariants(rows);
+  if(z)return saveVariants(rows.map(x=>({name:x.p.name,label:x.label,location:x.loc,min:x.min,category:x.p.category})));
   const d=draft272();
   if(d.edit>=0||d.form?.label||String(d.form?.qty??''))return quick272('Selesaikan isian sebelumnya dulu.');
   const base=rows.map(x=>({name:p.name,label:x.label,location:x.loc,min:x.min,category:p.category}));
@@ -1313,7 +1330,7 @@ function variantForm(id=''){
   count281(base)
  }
  form.onsubmit=e=>{e.preventDefault();submit(false)};
- if(zero)zero.onclick=()=>submit(true);
+ if(later)later.onclick=()=>submit(true);
  draw()
 }
 function count281(items){
@@ -1357,26 +1374,81 @@ function available281(v,detail){
 }
 
 
-function saveVariants(rows){
- try{const seen=new Set([...byId.values()].map(key28));for(const x of rows){
-  const v={name:x.p.name,label:x.label};validate28(v);
-  if(seen.has(key28(v)))throw Error('Periksa varian ganda termasuk kemasan atau arsip.');
-  seen.add(key28(v))
- }}catch(e){return toast(e.message)}
- if(rows.some(r=>bucket27(r.label)))return toast('Nama ini dipakai sistem karantina.');
- run(async()=>{
-  const ids=new Map(products.map(p=>[norm(p.name),p.id]));let done=0;
-  try{
-   for(const r of rows){
-    const key=norm(r.p.name);
-    if(!r.p.id&&!ids.has(key))ids.set(key,await rpc('create_product',{p_name:r.p.name,p_category:r.p.category}));
-    await rpc('create_variant',{p_product_id:r.p.id||ids.get(key),p_label:r.label,p_location:r.loc,p_minimum:r.min});
-    $('#warning').textContent='Tersimpan '+(++done)+' / '+rows.length;
-   }
-  }catch(e){
-   closeSheet();await load().catch(()=>{});throw Error('Terkonfirmasi '+done+' dari '+rows.length+'. Cek katalog sebelum mengulang. '+e.message)
+function saveVariants(items,afterSave){
+ if(busy||!leader()||!items.length)return;
+ const session=epoch;
+ return run(async()=>{
+  const {rows,skips}=parse16([cols272,...items.map(r=>[r.name,r.label,r.location,'',r.min,r.category])]);
+  if(skips.length)throw Error('Varian sudah ada di katalog, arsip atau draf. Periksa '+skips[0].row.label+'.');
+  let n;
+  try{n=await rpc('sf2916_import',{p_batch:crypto.randomUUID(),p_items:rows})}
+  catch(e){
+   if(session!==epoch)return;
+   if(missing272(e))throw Error('Aktifkan dulu lewat Produk → Tambah → Impor katalog tanpa stok.');
+   if(!e.code)throw Error('Koneksi terputus. Sinkronkan dan cek katalog sebelum mengulang.');
+   throw e
   }
-  ui.q='';ui.filter='Semua';await saved(done+' varian dibuat. Catat stok awal lewat Transaksi.')
+  if(session!==epoch)return;
+  if(n!==rows.length)throw Error('Sinkronkan dan cek katalog sebelum mengulang.');
+  afterSave?.();
+  ui.q='';ui.filter='Semua';ui.favOnly=false;ui.limit=40;
+  await saved(N(n)+' varian tersimpan · Belum dihitung.');
+  if(session===epoch&&!dialog.open&&active16().some(v=>key28(v)===key28(rows[0])))map28(rows[0].name)
+ })
+}
+function repairTarget16(v){
+ return !!v&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v.id)&&/^STF-\d{6,}$/.test(v.sku)
+  &&[v.sf_rev,v.sf_catalog_rev].every(n=>Number.isSafeInteger(n)&&n>=0)
+}
+function canReopen16(v){
+ return leader()&&repairTarget16(v)&&v.sf_waiting===false&&v.sf_import===null&&v.stock===0&&!v.archived_at
+  &&!v.last_verified_at&&v.sf_bins===null&&!isBucket27(v)&&!held27(v)&&!bucket27(v.label)
+  &&!counts.some(c=>c.variant_id===v.id)&&!moves.some(m=>m.variant_id===v.id)
+}
+function repairSQL16(v){
+ if(!repairTarget16(v))throw Error('Perbarui SKU dulu.');
+ return `-- StockFlow · Kembalikan satu varian yang belum pernah dihitung ke antrean.
+begin;
+set local lock_timeout='5s';
+do $fix$
+declare target_id uuid := '${v.id}';
+begin
+ perform 1 from public.variants where id=target_id for update;
+ update public.variants v set sf_waiting=true,sf_import=gen_random_uuid(),sf_catalog_rev=v.sf_catalog_rev+1
+ where v.id=target_id and v.sku='${v.sku}' and v.sf_rev=${v.sf_rev} and v.sf_catalog_rev=${v.sf_catalog_rev}
+  and v.stock=0 and v.archived_at is null and v.last_verified_at is null and v.sf_bins is null
+  and v.sf_import is null and not v.sf_waiting and v.label not ilike '[SF27:%'
+  and not exists(select 1 from public.stock_movements m where m.variant_id=v.id)
+  and not exists(select 1 from public.stock_counts c where c.variant_id=v.id)
+  and not exists(select 1 from public.variants x where x.label in ('[SF27:R:'||v.sku||']','[SF27:D:'||v.sku||']') and x.stock>0);
+ if not found then raise exception 'SKU berubah, sudah diproses, atau punya riwayat. Tidak ada perubahan.'; end if;
+end $fix$;
+commit;`
+}
+function reopen16(v){
+ if(!canReopen16(v))return toast('Periksa riwayat dan sinkronkan katalog.');
+ const project=new URL(window.STOCKFLOW_CONFIG.url).hostname.split('.')[0],session=epoch;
+ sheet('Tandai belum dihitung',`<div class="who"><small>${esc(v.sku)}</small><h2>${esc(v.name)}</h2>${esc(v.label)}</div>
+ <p>Khusus varian lama yang tersimpan 0 sebelum dihitung. Kalau barang memang habis, biarkan statusnya. SKU dan lokasi tetap sama.</p>
+ <div class="step271"><b>1. Salin koreksi untuk ${esc(v.sku)}</b>
+ <button class="soft wide" id="copyFix16">Salin SQL koreksi</button></div>
+ <div class="step271"><b>2. Jalankan sekali di Supabase</b><p>Tempel di kueri baru proyek gudang dan tekan Run. Koreksi dibatalkan jika sudah ada transaksi atau opname.</p>
+ <a class="soft wide" target="_blank" rel="noopener noreferrer" href="https://supabase.com/dashboard/project/${project}/sql/new">Buka SQL Editor ${ico('arrow')}</a></div>
+ <button class="primary wide" id="checkFix16">Cek status</button>
+ <button class="text wide" data-detail="${v.id}">Kembali ke detail</button>`);
+ const copy=$('#copyFix16');
+ copy.onclick=async()=>{
+  if(session!==epoch||!canReopen16(v))return;
+  const sql=repairSQL16(v);
+  try{await navigator.clipboard.writeText(sql);copy.textContent='SQL tersalin ✓'}
+  catch{let area=$('#rawFix16');if(!area){area=document.createElement('textarea');area.id='rawFix16';area.readOnly=true;area.value=sql;copy.after(area)}area.select();toast('Tekan lama, pilih semua, lalu salin kode.')}
+ };
+ $('#checkFix16').onclick=()=>run(async()=>{
+  await load();if(session!==epoch)return;
+  const next=find(v.id);
+  if(next?.sf_waiting&&!next.archived_at)return first16(next);
+  if(!canReopen16(next)){closeSheet();return toast('Status SKU berubah. Periksa katalog dan riwayat.')}
+  toast('Masih tercatat 0. Cek hasil kueri di Supabase.')
  })
 }
 // 2.9.16. byId includes uncounted and archived SKUs. vs remains operational stock only.
@@ -1528,7 +1600,7 @@ function queue16(mode='',q='',msg=''){
  const tabs16=[['todo','Belum',m.left],['wait','Menunggu',m.wait],['done','Selesai',m.done]];
  sheet('Hitung katalog',`<div id="queue16">
  ${msg?`<div class="ok272" role="status">${ico('check')}${esc(msg)}</div>`:''}
- <div class="hero28"><small>Progres tim · Semua impor aktif</small><div class="row"><h2>${N(m.done)} dari ${N(m.total)} SKU</h2><b>${N(m.pc)}%</b></div>${m.bar}<small>${m.left?'Sisa '+N(m.left)+' belum dihitung':m.wait?'Tinggal menunggu persetujuan':'Semua SKU sudah dihitung'}</small></div>
+ <div class="hero28"><small>Progres tim · Katalog aktif</small><div class="row"><h2>${N(m.done)} dari ${N(m.total)} SKU</h2><b>${N(m.pc)}%</b></div>${m.bar}<small>${m.left?'Sisa '+N(m.left)+' belum dihitung':m.wait?'Tinggal menunggu persetujuan':'Semua SKU sudah dihitung'}</small></div>
  <div class="tabs">${tabs16.map(([k,label,n])=>`<button data-stage16="${k}" aria-pressed="${mode===k}">${label} · ${N(n)}</button>`).join('')}</div>
  ${search('Cari nama, varian, rak atau SKU',q,'query16')}
  <div class="row"><small id="n16"></small><button class="text" id="sync16">${ico('refresh')} Perbarui</button></div>
@@ -2743,6 +2815,7 @@ document.addEventListener('click',e=>{
  case 'locate':locationEditor(find(v));break;
  case 'transfer':transferForm(find(v));break;
  case 'placeHistory':locationHistory(find(v));break;
+ case 'reopen16':reopen16(find(v));break;
  case 'detail':detail(find(v));break;
  case 'in':case 'out':{
   const dest=k.toUpperCase();
