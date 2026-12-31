@@ -64,7 +64,7 @@ dialog.onclick=e=>{if(e.target===dialog&&!busy&&e.clientY<dialog.getBoundingClie
 const menu=(k,label,attr)=>`<button class="menu" ${attr}>${ico(k)}<span>${label}</span>${ico('right')}</button>`;
 function account(){
  const dark=document.documentElement.dataset.theme==='dark';
- sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.14</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
+ sheet('Akun & pengaturan',`<div class="who"><strong>${esc(role.display_name)}</strong><small>${leader()?'Team Leader':'Staff'} · StockFlow 2.9.15</small>${role.sf_username?`<small>@${esc(role.sf_username)}</small>`:''}</div>
  ${leader()?menu('team','Manajemen tim','data-team271'):''}
  ${user.email&&!role.sf_username&&!('sf_version' in role)?menu('person','Username di HP ini','data-device271'):''}
  ${user.email?menu('lock','Ganti kata sandi','data-pass271'):''}
@@ -103,10 +103,151 @@ function home(){
  <section>${section('Mutasi terbaru','history')}<div class="list">${activity(moves.slice(0,5))}</div></section></div>`
 }
 // Leader catalog actions keep SKU identity and stock history intact.
+// One setup per warehouse. A readiness check never applies a move.
+const sql2915="-- StockFlow 2.9.15 | Pindahkan varian. Jalankan sekali di SQL Editor proyek gudang.\n-- Hanya memasang fungsi. Langkah aktivasi tidak memindahkan barang atau mengubah stok.\nbegin;\nset local lock_timeout='5s';\n\n-- Same product + variant identity as the catalogue, ignoring pack metadata.\ncreate or replace function public.sf2915_key(product_name text, variant_label text)\nreturns text language plpgsql immutable strict set search_path='' as $$\ndeclare\n n text:=lower(btrim(regexp_replace(product_name,'[[:space:]]+',' ','g')));\n l text:=lower(btrim(regexp_replace(variant_label,'[[:space:]]+',' ','g')));\nbegin\n l:=regexp_replace(l,' · [1-9][0-9]{0,8} pcs/(dus|plastik|kantong|kemasan)( · [1-9][0-9]{0,8} kantong/dus)?$','');\n if n ~ '\\mkabel *(ties?|tis|tys?)\\M|\\mcable *ties?\\M' then\n  l:=regexp_replace(l,'([0-9])[,.]([0-9])','\\1.\\2','g');\n  l:=regexp_replace(l,' *mm *[x×*] *','mm×','g');\n  l:=regexp_replace(regexp_replace(l,' *mm\\M','mm','g'),' */ *','/','g');\n end if;\n if n='ks' then n:='kabel spiral'; end if;\n if n='cupang' then n:='toples cupang'; end if;\n if n='toples cupang' then l:=regexp_replace(l,' (pakai|tanpa) tutup$',''); end if;\n if n='pot lulur' and l='bening' then l:='kecil natural'; end if;\n if n='kale' or n like 'botol %' then l:=regexp_replace(n,'^botol ','')||' '||l; n:='botol'; end if;\n if n='botol' then l:=regexp_replace(l,' transparan',''); end if;\n return jsonb_build_array(n,regexp_replace(l,'([0-9]) +(ml|l)\\M','\\1\\2','g'))::text;\nend $$;\nrevoke all on function public.sf2915_key(text,text) from public,anon,authenticated;\n\ncreate or replace function public.sf2915_move(p_id uuid,p_from uuid,p_to uuid,p_rev bigint,p_expected jsonb,p_apply boolean)\nreturns text language plpgsql security definer set search_path='' as $$\ndeclare\n v public.variants%rowtype; src public.products%rowtype; dst public.products%rowtype;\n markers text[]; n text; l text; part text;\nbegin\n if public.my_role() is distinct from 'leader' then raise exception 'Hanya Leader yang bisa memindahkan varian.'; end if;\n if p_apply is false then return 'ready'; end if;\n if p_apply is not true or p_id is null or p_from is null or p_to is null or p_to=p_from then\n  raise exception 'Pilih produk tujuan yang berbeda.'; end if;\n\n -- Serialize with stock opening batches and concurrent catalogue edits.\n lock table public.products,public.variants in share row exclusive mode;\n select * into v from public.variants where id=p_id;\n if not found or v.product_id<>p_from or v.archived_at is not null or v.sf_catalog_rev is distinct from p_rev\n    or v.label ~ '^\\[SF27:' then raise exception 'Varian berubah atau tidak aktif. Perbarui katalog.'; end if;\n select * into src from public.products where id=p_from;\n select * into dst from public.products where id=p_to;\n if src.id is null or dst.id is null or\n    p_expected is distinct from jsonb_build_array(src.name,src.category,dst.name,dst.category)\n    then raise exception 'Produk berubah. Perbarui katalog lalu pilih lagi.'; end if;\n\n n:=lower(btrim(regexp_replace(dst.name,'[[:space:]]+',' ','g')));\n l:=regexp_replace(lower(btrim(regexp_replace(v.label,'[[:space:]]+',' ','g'))),\n   ' · [1-9][0-9]{0,8} pcs/(dus|plastik|kantong|kemasan)( · [1-9][0-9]{0,8} kantong/dus)?$','');\n if (n in ('cupang','toples cupang') and l like '%tutup%')\n    or (n in ('tutup cupang','tutup toples cupang') and l<>'datar merah')\n    or (n='tutup botol' and l !~ '^(besar (hitam|putih)|kecil (hitam|putih|merah|biru tua|biru muda|hijau|kuning))$')\n    or (n='pot lulur' and l like '%glossy%' and l<>'glossy putih')\n    then raise exception 'Nama varian tidak cocok dengan produk tujuan. Edit namanya dulu.'; end if;\n\n if exists(select 1 from public.variants x join public.products p on p.id=x.product_id\n   where x.id<>v.id and public.sf2915_key(p.name,x.label)=public.sf2915_key(dst.name,v.label))\n   then raise exception 'Varian ini sudah ada. Periksa juga SKU yang diarsipkan.'; end if;\n\n -- Components cannot become their own parent or form a nested kit.\n part:=substring(dst.category from '@(STF-[0-9]+)⟧$');\n if part is not null and (part=v.sku or not exists(\n   select 1 from public.variants x join public.products p on p.id=x.product_id\n   where x.sku=part and x.archived_at is null and x.product_id<>dst.id and x.label !~ '^\\[SF27:'\n   and p.category !~ '@STF-[0-9]+⟧$' and lower(btrim(p.name)) !~ '^(botol|kale)\\M|^(toples )?cupang$'))\n   then raise exception 'Komponen produk tujuan tidak valid. Cek pengaturan produk.'; end if;\n if (part is not null or n ~ '^(botol|kale)\\M|^(toples )?cupang$') and exists(\n   select 1 from public.products p where right(p.category,length(v.sku)+2)='@'||v.sku||'⟧')\n   then raise exception 'SKU masih menjadi komponen produk lain. Lepaskan kaitannya dulu.'; end if;\n\n markers:=array['[SF27:R:'||v.sku||']','[SF27:D:'||v.sku||']'];\n if exists(select 1 from public.variants x where x.label=any(markers) and x.product_id<>src.id)\n   then raise exception 'Data retur atau rusak tidak konsisten. Periksa SKU terlebih dahulu.'; end if;\n update public.variants set product_id=dst.id,sf_catalog_rev=sf_catalog_rev+1\n where product_id=src.id and (id=v.id or label=any(markers));\n return 'moved';\nend $$;\nrevoke all on function public.sf2915_move(uuid,uuid,uuid,bigint,jsonb,boolean) from public,anon,authenticated;\ngrant execute on function public.sf2915_move(uuid,uuid,uuid,bigint,jsonb,boolean) to authenticated;\nnotify pgrst,'reload schema';\ncommit;\n";
+function args2915(v,p){
+ return {p_id:v?.id||null,p_from:v?.product_id||null,p_to:p?.id||null,p_rev:v?.sf_catalog_rev??null,
+  p_expected:p?[v.name,v.raw281??v.category,p.name,p.raw281??p.category]:null,p_apply:!!p}
+}
+function activate2915(v){
+ if(!leader())return;
+ const project=new URL(window.STOCKFLOW_CONFIG.url).hostname.split('.')[0];
+ sheet('Aktifkan pindah varian',`
+ <button class="text" data-detail="${esc(v.id)}">‹ Detail stok</button>
+ <p>Leader cukup mengaktifkan fitur ini sekali untuk satu gudang. Aktivasi tidak mengubah produk atau stok.</p>
+ <div class="step271"><b>1. Salin kode aktivasi</b>
+ <p>Kode ini memasang fungsi pemindahan varian khusus Leader.</p>
+ <button class="soft wide" id="copy2915">${ico('batch')} Salin SQL 2.9.15</button></div>
+ <div class="step271"><b>2. Jalankan di Supabase</b><p>Di kueri baru proyek gudang, tempel kode dan tekan Run. Setelah berhasil, kembali ke sini.</p>
+ <a class="soft wide" target="_blank" rel="noopener noreferrer" href="https://supabase.com/dashboard/project/${project}/sql/new">Buka SQL Editor ${ico('arrow')}</a></div>
+ <button class="primary wide" id="verify2915">${ico('refresh')} Cek aktivasi</button>`);
+ const copy=$('#copy2915');
+ copy.onclick=async()=>{
+  try{await navigator.clipboard.writeText(sql2915);copy.textContent='SQL tersalin ✓'}
+  catch{
+   let field=$('#raw2915');
+   if(!field){field=document.createElement('textarea');field.id='raw2915';field.readOnly=true;field.value=sql2915;copy.after(field)}
+   field.select();toast('Tekan lama, pilih semua, lalu salin kode.')
+  }
+ };
+ $('#verify2915').onclick=()=>open2915(v,true)
+}
+function open2915(v,verify=false){
+ if(!leader()||!v||v.archived_at||isBucket27(v))return;
+ if(ui.ready2915)return pick2915(v);
+ const session=epoch;
+ run(async()=>{
+  try{
+   const result=await rpc('sf2915_move',args2915());
+   if(epoch!==session||!leader())return;
+   if(result!=='ready')throw Error('Cek versi fungsi pindah varian di Supabase.');
+   ui.ready2915=true;pick2915(v)
+  }catch(e){
+   if(epoch!==session)return;
+   if(missing272(e)){
+    if(verify)return toast('Belum aktif. Pastikan SQL berhasil dijalankan lalu coba lagi sebentar lagi.');
+    return activate2915(v)
+   }
+   throw e
+  }
+ })
+}
+function moveReason2915(v,p,keys){
+ if(!p||p.id===v.product_id)return 'Pilih produk tujuan lain.';
+ const next={name:p.name,label:v.label};
+ try{
+  validate28(next);
+  if(key272(p.name)==='cupang'&&/tutup/i.test(read28(v.label).label))return 'Gunakan ukuran toples tanpa keterangan tutup.';
+  if(key272(p.name)==='tutup toples cupang'&&key272(read28(v.label).label)!=='datar merah')return 'Gunakan varian Datar merah.';
+ }catch(e){return e.message}
+ const other=keys.get(key28(next));
+ if(other)return 'Varian sudah ada · '+other.sku+(other.archived_at?' (arsip)':'');
+ if(p.part281===v.sku)return 'SKU ini adalah komponen produk tujuan.';
+ if(p.part281&&!linked281({...p,product_id:p.id}))return 'Periksa komponen produk tujuan dulu.';
+ if((p.part281||info28(next).body)&&products.some(x=>x.part281===v.sku))return 'SKU sudah dipakai sebagai komponen produk lain.';
+ return ''
+}
+const moveKeys2915=v=>new Map([...byId.values()].filter(x=>x.id!==v.id&&!isBucket27(x)).map(x=>[key28(x),x]));
+function pick2915(v,q=''){
+ if(!leader())return;
+ const targets=products.filter(p=>p.id!==v.product_id),keys=moveKeys2915(v),sizes=new Map();
+ for(const x of vs)sizes.set(x.product_id,(sizes.get(x.product_id)||0)+1);
+ sheet('Pindahkan varian',`<button class="text" data-detail="${esc(v.id)}">‹ Detail stok</button>
+ <div class="hero29"><span class="tile blue">${ico('moves')}</span><b>${esc(read28(v.label).label)}</b>
+ <small>${join(v.name,v.sku,N(v.stock)+' unit')}</small></div>
+ <h3>Produk tujuan</h3>
+ ${targets.length?search('Cari produk atau kategori',q,'to2915'):''}
+ <small id="total2915" role="status"></small><div class="list" id="list2915"></div>
+ ${targets.length?'':empty('Belum ada produk tujuan. Buat produk lain dulu lewat menu Produk.')}`);
+ if(!targets.length)return;
+ const input=$('#to2915'),list=$('#list2915');
+ let limit=30;
+ const renderTargets=()=>{
+  const rows=targets.filter(p=>matches(p.name+' '+p.category,input.value));
+  $('#total2915').textContent=rows.length?N(rows.length)+' produk · Pilih satu untuk meninjau':'Produk tidak ditemukan.';
+  list.innerHTML=rows.slice(0,limit).map(p=>{
+   const reason=moveReason2915(v,p,keys);
+   return `<button class="item" data-dest2915="${esc(p.id)}" ${reason?'disabled':''}>
+    <span class="tile ${reason?'amber':'blue'}">${ico(reason?'warn':'box')}</span>
+    <span class="grow"><b>${esc(p.name)}</b><small>${reason?esc(reason):join(p.category,N(sizes.get(p.id)||0)+' varian')}</small></span>
+    ${reason?'':ico('right')}</button>`
+  }).join('')+(rows.length>limit?'<button class="text wide" id="more2915">Tampilkan lagi</button>':'')
+ };
+ input.oninput=()=>{limit=30;renderTargets()};
+ list.onclick=e=>{
+  const btn=e.target.closest('button');
+  if(!btn||btn.disabled||busy)return;
+  if(btn.id==='more2915'){limit+=30;return renderTargets()}
+  const p=targets.find(x=>x.id===btn.dataset.dest2915);
+  if(p)confirm2915(v,p,input.value)
+ };
+ renderTargets()
+}
+function confirm2915(v,p,q){
+ if(!leader())return;
+ const reason=moveReason2915(v,p,moveKeys2915(v));
+ if(reason)return toast(reason);
+ const next=info28({name:p.name,label:v.label}),part=p.part281?linked281({...p,product_id:p.id}):null;
+ const links=part?'Komponen tujuan · '+part.name+' · '+read28(part.label).label:
+  next.body?'Tutup tujuan · '+desc28(next.body):next.cap?'Varian ini akan menjadi tutup.':
+  v.part281||info28(v).body||info28(v).cap?'Aturan komponen produk asal tidak ikut pindah.':'';
+ sheet('Tinjau pemindahan',`
+  <div class="who"><small>${esc(v.sku)} · ${N(v.stock)} unit</small><h2>${esc(read28(v.label).label)}</h2>
+  <small>${esc(places(v)||'Belum ada lokasi')}</small></div>
+  <div class="step271"><small>Produk asal</small><b>${esc(v.name)}</b></div>
+  <div class="step271"><small>Produk tujuan</small><b>${esc(p.name)}</b><small>${esc(p.category||'Tanpa kategori')}</small></div>
+  ${links?`<div class="warn29">${esc(links)} Cek aturan komponen sebelum transaksi berikutnya.</div>`:''}
+  <p>Hanya varian ini yang pindah. SKU, barcode, stok, lokasi, kemasan, minimum dan riwayat tetap sama.</p>
+  ${ready27(v)||held27(v)?'<small>Data retur dan rusak ikut pindah.</small>':''}
+  ${!vs.some(x=>x.product_id===v.product_id&&x.id!==v.id)?'<small>Produk asal tetap ada tanpa varian aktif.</small>':''}
+  <button class="primary wide" id="apply2915">${ico('moves')} Pindahkan varian</button>
+  <button class="text wide" id="back2915">Kembali pilih produk</button>`);
+ $('#back2915').onclick=()=>{if(!busy)pick2915(v,q)};
+ $('#apply2915').onclick=()=>run(async()=>{
+  const session=epoch;
+  if(!leader())return;
+  try{
+   const res=await rpc('sf2915_move',args2915(v,p));
+   if(session!==epoch)return;
+   if(res!=='moved')throw Error('Belum ada konfirmasi. Perbarui katalog dan cek SKU.');
+  }catch(e){
+   if(session!==epoch)return;
+   if(missing272(e)){ui.ready2915=false;return activate2915(v)}
+   if(!e.code||e.message?.includes('Failed to fetch'))throw Error('Hasil belum diketahui. Sinkronkan dulu lalu cari SKU '+v.sku+'.');
+   throw e
+  }
+  ui.q='';ui.filter='Semua';ui.limit=40;ui.favOnly=false;
+  delete ui.cap28[v.id];
+  await saved(v.sku+' dipindahkan ke '+p.name+'.');
+  if(session===epoch&&find(v.id)?.product_id===p.id&&!dialog.open)detail(find(v.id))
+ })
+}
+
 function editItem(v){
  const siblings=[...byId.values()].filter(a=>a.product_id===v.product_id&&!isBucket27(a)).length;
  sheet('Edit produk',`<form id="editItem">
  <div class="row name24"><b>${esc(v.sku)}</b><small>${N(v.stock)} unit</small></div>
+ <button type="button" id="move2915" class="soft wide">${ico('moves')} Pindahkan varian</button>
  <label>Nama produk<input name="product" required maxlength="120" value="${esc(v.name)}"></label>
  <label>Kategori<input name="category" maxlength="80" value="${esc(v.category)}"></label>
  <small class="hint24">Nama dan kategori berlaku untuk ${siblings} varian produk ini, termasuk yang diarsipkan.</small>
@@ -116,7 +257,13 @@ function editItem(v){
  <label>Stok minimum<input name="minimum" type="number" min="0" max="999999999" required inputmode="numeric" value="${v.minimum_stock}"></label>
  <button class="primary wide">Simpan perubahan</button>
  <button type="button" class="text wide danger24" data-archive="${v.id}">${ico('archive')} Arsipkan SKU ini</button></form>`);
- hook28($('#editItem'));mount281($('#editItem'));
+ const form=$('#editItem');
+ hook28(form);mount281(form);
+ const initial2915=JSON.stringify([...new FormData(form)]);
+ $('#move2915').onclick=()=>{
+  if(JSON.stringify([...new FormData(form)])!==initial2915)return toast('Simpan perubahan atau batalkan edit dulu sebelum memindahkan varian.');
+  open2915(v)
+ };
  $('#editItem').onsubmit=e=>{
   e.preventDefault();const f=new FormData(e.target);
   const edit={op:'edit',name:f.get('product').trim(),category:f.get('category').trim(),label:f.get('variant').trim(),minimum:Number(f.get('minimum')),original_name:v.name,original_category:v.raw281??v.category};
@@ -392,6 +539,7 @@ function detail(v){
  <div class="actions24 shortcuts27"><button class="soft" data-star="${v.id}" aria-pressed="${stars27().has(v.id)}">${ico('star')} ${stars27().has(v.id)?'Difavoritkan':'Favorit'}</button><button class="soft" data-log="${v.id}">${ico('history')} Riwayat SKU</button></div>
  <button class="menu holdLink27" data-hold="${v.id}">${ico('batch')}<span>Retur & rusak<small>${N(holdCount27(v,'R'))} retur · ${N(holdCount27(v,'D'))} rusak</small></span>${ico('right')}</button>
  <div class="actions24"><button class="soft" data-barcode="${v.id}">${ico('code')} Barcode</button>${leader()?`<button class="soft" data-edit="${v.id}">${ico('edit')} Edit produk</button>`:''}</div>
+ ${leader()?`<button class="menu" data-relocate2915="${esc(v.id)}">${ico('moves')}<span>Pindahkan varian<small>Ganti produk induk, SKU tetap sama</small></span>${ico('right')}</button>`:''}
  ${locationBlock(v)}
  ${[['Kategori',v.category||'—'],['Stok minimum',N(v.minimum_stock)],['Opname terakhir',dt(v.last_verified_at)]].map(([a,b])=>`<div class="row line"><small>${a}</small><b>${esc(b)}</b></div>`).join('')}
  <button class="text wide" data-count="${v.id}">Hitung stok fisik</button>`)
@@ -2372,6 +2520,7 @@ document.addEventListener('click',e=>{
  case 'scan':scan24();break;
  case 'archives':if(leader())showArchive();break;
  case 'archive':if(leader())archiveItem(find(v));break;
+ case 'relocate2915':if(leader())open2915(find(v));break;
  case 'edit':if(leader())editItem(find(v));break;
  case 'bulk':ui.bulk=true;render();window.scrollTo(0,0);break;
  case 'endBulk':ui.bulk=false;render();window.scrollTo(0,0);break;
@@ -4360,7 +4509,7 @@ async function testReader292(output){
 }
 function showTest292(){
  const section=document.createElement('section');
- section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.14 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
+ section.className='loginBox';section.innerHTML=`<div class="loginBody"><h1>Uji pemindai</h1><p>StockFlow 2.9.15 · Tes ini hanya membaca angka contoh di perangkat. Stok tidak berubah.</p><div id="example292"></div><button class="primary wide" id="start292">Uji pemindai</button><p role="status" id="out292"></p><a href="./">Kembali ke StockFlow</a></div>`;
  document.body.textContent='';document.body.appendChild(section);section.style.cssText='display:block;width:min(420px,94%);margin:8vh auto';
  const c=testCanvas292();c.style.width='100%';$('#example292').append(c);
  $('#start292').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await testReader292($('#out292'))}finally{b.disabled=false}}
